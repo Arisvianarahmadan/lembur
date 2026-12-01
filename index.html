@@ -1001,9 +1001,12 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const SCOPE = 'https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets';
   const KEY = 'lembur.tok';
   let tok = null;
-  try { const t = JSON.parse(sessionStorage.getItem(KEY)); if (t && t.exp > Date.now() + 60000) tok = t.v; } catch (e) { /* tanpa penyimpanan: login ulang tiap muat */ }
+  const HINT = 'lembur.hint';
+  let hint = ''; try { hint = localStorage.getItem(HINT) || ''; } catch (e) { /* abaikan */ }
+  // shortcut: token akses Google hanya berlaku ±1 jam dan tanpa server tidak ada refresh token; disimpan di localStorage supaya buka-tutup aplikasi dalam jam itu tidak minta login, sesudahnya cukup satu ketukan dengan akun yang diingat
+  try { const t = JSON.parse(localStorage.getItem(KEY)); if (t && t.exp > Date.now() + 60000) tok = t.v; } catch (e) { /* tanpa penyimpanan: login ulang tiap muat */ }
   const err = (m, code) => Object.assign(new Error(m), { code });
-  const forget = () => { tok = null; try { sessionStorage.removeItem(KEY); } catch (e) { /* abaikan */ } };
+  const forget = () => { tok = null; try { localStorage.removeItem(KEY); } catch (e) { /* abaikan */ } };
 
   function signIn() {
     return new Promise((res, rej) => {
@@ -1014,11 +1017,12 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
         callback: (r) => {
           if (r.error) return rej(err(r.error === 'access_denied' ? 'Izin Google ditolak.' : 'Login gagal: ' + r.error, 'declined'));
           tok = r.access_token;
-          try { sessionStorage.setItem(KEY, JSON.stringify({ v: tok, exp: Date.now() + (r.expires_in || 3600) * 1000 })); } catch (e) { /* abaikan */ }
+          try { localStorage.setItem(KEY, JSON.stringify({ v: tok, exp: Date.now() + (r.expires_in || 3600) * 1000 })); } catch (e) { /* abaikan */ }
+          if (!hint) api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then((x) => x.json()).then((j) => { hint = (j.user && j.user.emailAddress) || ''; try { localStorage.setItem(HINT, hint); } catch (e) { /* abaikan */ } }).catch(() => {});
           res();
         },
         error_callback: () => rej(err('Login dibatalkan.', 'declined')),
-      }).requestAccessToken();
+      }).requestAccessToken(hint ? { hint, prompt: '' } : {});
     });
   }
 
@@ -1059,7 +1063,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 
-  globalThis.LembarWeb = { CFG, mcp, signIn, signedIn: () => !!tok, download };
+  globalThis.LembarWeb = { CFG, mcp, signIn, signedIn: () => !!tok, hint: () => hint, download };
   if (typeof module !== 'undefined') module.exports = { tools, SCOPE };
 })();
 
@@ -1499,12 +1503,12 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
 
   /* ---------- Render ---------- */
   function viewLogin() {
-    const ok = !!(WEB && WEB.CFG.CLIENT_ID);
+    const ok = !!(WEB && WEB.CFG.CLIENT_ID), hint = WEB && WEB.hint ? WEB.hint() : '';
     return `<div class="top"><h1>Catatan Kerja</h1></div>
-    <div class="hero"><div class="big">Masuk dengan akun Google</div><div class="lbl">Aplikasi membuka dan mengisi dokumen lembur di Google Drive akunmu.</div></div>
-    <div class="msg warn">Google bisa menampilkan peringatan "Google belum memverifikasi aplikasi ini". Ketuk Lanjutan, pilih lanjutkan, lalu izinkan akses ke Dokumen, Drive, dan Sheets.</div>
+    <div class="hero"><div class="big">${hint ? 'Lanjutkan sebagai ' + esc(hint) : 'Masuk dengan akun Google'}</div><div class="lbl">${hint ? 'Sesi Google berlaku sekitar 1 jam. Ketuk sekali untuk lanjut.' : 'Aplikasi membuka dan mengisi dokumen lembur di Google Drive akunmu.'}</div></div>
+    ${hint ? '' : '<div class="msg warn">Google bisa menampilkan peringatan "Google belum memverifikasi aplikasi ini". Ketuk Lanjutan, pilih lanjutkan, lalu izinkan akses ke Dokumen, Drive, dan Sheets.</div>'}
     ${loginErr ? `<div class="msg err">${esc(loginErr)}</div>` : ''}${ok ? '' : '<div class="msg err">Aplikasi belum dikonfigurasi: CLIENT_ID di config.js masih kosong.</div>'}
-    <button class="btn" data-login="1" ${ok ? '' : 'disabled'}>${I.check} Masuk dengan Google</button>`;
+    <button class="btn" data-login="1" ${ok ? '' : 'disabled'}>${I.check} ${hint ? 'Lanjutkan' : 'Masuk dengan Google'}</button>`;
   }
   async function onLogin() {
     try { await WEB.signIn(); loginErr = null; await start(); } catch (e) { loginErr = errText(e); view = 'login'; render(); }
