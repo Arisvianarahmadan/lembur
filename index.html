@@ -1110,13 +1110,16 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     return { rows, total: rows.reduce((a, r) => a + r.tarif, 0), libur: rows.filter((r) => r.libur).length, biasa: rows.filter((r) => !r.libur).length };
   }
 
+  // upah lembur cair akhir bulan setelah bulan periode berakhir (periode 16 Nov-15 Des cair 31 Jan), bukan akhir bulan periode
+  function payDate(end) { const d = new Date(end.getFullYear(), end.getMonth() + 2, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
   // perkiraan bulan sampai target dengan laju nabung per bulan; null bila laju 0
   const monthsToGo = (remaining, perMonth) => (remaining <= 0 ? 0 : perMonth > 0 ? Math.ceil(remaining / perMonth) : null);
 
   const fmtRp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
   const fmtJt = (n) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(2).replace('.', ',') + ' jt' : Math.round(n).toLocaleString('id-ID'));
 
-  const api = { TAB_TX, TAB_SET, HEADER, TYPES, DEFAULTS, CATS, LEMBUR_CAT, parseTx, txRow, parseSettings, settingsRows, newId, monthOf, prevMonth, summarize, balanceUpTo, savedTotal, withRunning, groupTotals, budgetState, upah, monthsToGo, fmtRp, fmtJt };
+  const api = { TAB_TX, TAB_SET, HEADER, TYPES, DEFAULTS, CATS, LEMBUR_CAT, parseTx, txRow, parseSettings, settingsRows, newId, monthOf, prevMonth, summarize, balanceUpTo, savedTotal, withRunning, groupTotals, budgetState, upah, payDate, monthsToGo, fmtRp, fmtJt };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, { fin: api });
 })();
@@ -2135,8 +2138,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const upahInfo = () => { const p = st.period; return p ? { p, id: 'lembur-' + iso(p.start), u: FIN.upah(filledRows().map((r) => r.date), fin.s) } : null; };
   async function onCatatUpah() {
     const x = upahInfo(); if (!x || !x.u.rows.length) return toast('Belum ada lembur di periode ini');
-    const today = iso(new Date()), end = iso(x.p.end);
-    const t = { id: x.id, date: end <= today ? end : today, type: 'masuk', cat: FIN.LEMBUR_CAT, amt: x.u.total, note: `Lembur ${periodLabel()} (${x.u.biasa} hari biasa, ${x.u.libur} hari libur)` };
+    const t = { id: x.id, date: FIN.payDate(x.p.end), type: 'masuk', cat: FIN.LEMBUR_CAT, amt: x.u.total, note: `Lembur ${periodLabel()} (${x.u.biasa} hari biasa, ${x.u.libur} hari libur)` };
     fin.busy = true; render();
     try { fin.tx = await FS.upsertUpah(call, fin.id, fin.tx, t); toast('Upah lembur dicatat ke saldo'); } catch (e) { errMsg(e); }
     fin.busy = false; render();
@@ -2193,6 +2195,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const recent = [...FIN.withRunning(fin.tx, s)].filter((t) => FIN.monthOf(t.date) === ym).reverse().slice(0, 3);
     const x = upahInfo(), recId = x && fin.tx.find((t) => t.id === x.id);
     const upahCard = x ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="small mono" style="letter-spacing:.1em;text-transform:uppercase">Upah lembur</span><span class="small mono" style="font-size:11px">${esc(periodLabel())}</span></div>
+      <div class="small" style="font-size:12px;font-weight:500;margin-top:4px">Cair akhir bulan: ${dShort(FIN.payDate(x.p.end))}</div>
       <div class="mono" style="font-size:22px;font-weight:600;color:var(--primary);margin-top:6px">${FIN.fmtRp(x.u.total)}</div>
       <div class="small" style="font-size:12px;font-weight:500">${x.u.rows.length} hari lembur: ${x.u.biasa} hari biasa (${FIN.fmtRp(s.tarif_biasa)}), ${x.u.libur} hari libur (${FIN.fmtRp(s.tarif_libur)})</div>
       ${recId ? `<div class="small" style="font-size:12px;margin-top:6px">${recId.amt === x.u.total ? 'Sudah tercatat di saldo.' : `Tercatat ${FIN.fmtRp(recId.amt)}, ada perubahan.`}</div>` : ''}
