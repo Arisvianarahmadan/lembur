@@ -495,6 +495,124 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
 
+// Tata letak dokumen lembur: maks 2 slip SPL per halaman, slip baru selalu di atas bagian foto, bagian foto di halaman sendiri.
+// Halaman dipaksa lewat pageBreakBefore pada paragraf kosong di depan slip ganjil (ke-3, ke-5, ...) dan pada judul foto,
+// bukan lewat baris kosong pengganjal (yang membuat slip terpotong/3 per halaman).
+(function () {
+  const D = globalThis.Lembur && globalThis.Lembur.parseSlips ? globalThis.Lembur : require('./doctable.js');
+  const HEAD = 'FOTO BUKTI LEMBUR';
+  const paraText = (e) => (e.paragraph ? e.paragraph.elements.map((x) => (x.textRun ? x.textRun.content : '')).join('') : '');
+  const hasPB = (e) => !!e.paragraph && e.paragraph.elements.some((x) => x.pageBreak);
+  const hasObj = (e) => !!e.paragraph && e.paragraph.elements.some((x) => x.inlineObjectElement || x.horizontalRule);
+  const isBlank = (e) => !!e.paragraph && !hasObj(e) && paraText(e).replace(/[\s\u000b]/g, '') === '';   // kosong, "\v", atau page break lama
+  const isPlain = (e) => isBlank(e) && !hasPB(e) && e.endIndex - e.startIndex === 1;
+  const pbbOf = (e) => !!(e.paragraph.paragraphStyle && e.paragraph.paragraphStyle.pageBreakBefore);
+  const isPhotoTable = (e) => !!e.table && e.table.rows === 3 && e.table.columns === 3;
+  const headings = (body) => body.filter((e) => e.paragraph && paraText(e).trim() === HEAD);
+  const setPbb = (s, e, v) => ({ updateParagraphStyle: { range: { startIndex: s, endIndex: e }, paragraphStyle: { pageBreakBefore: v }, fields: 'pageBreakBefore' } });
+  const del = (s, e) => ({ deleteContentRange: { range: { startIndex: s, endIndex: e } } });
+
+  // awal bagian foto: judul pertama, atau tabel foto pertama bila judulnya tak ada
+  function photoStart(body) {
+    const h = headings(body)[0], t = body.find(isPhotoTable);
+    const c = [h, t].filter(Boolean).map((e) => e.startIndex);
+    return c.length ? Math.min(...c) : null;
+  }
+  const goodSlips = (body) => { const ps = photoStart(body), all = D.parseSlips(body); return ps == null ? all : all.filter((s) => s.start < ps); };
+  const lateSlips = (body) => { const ps = photoStart(body); return ps == null ? [] : D.parseSlips(body).filter((s) => s.start > ps); };
+  const mustMove = (s) => !!s.filled;
+  const deleteSlipRequest = (s) => del(s.start, s.after);
+  const val = (f) => (f ? f.text.slice(f.from) : '');
+  const fieldValues = (s) => ({ jabatan: val(s.fields.jabatan), hari: val(s.fields.hari), keperluan: val(s.fields.keperluan), tanggalPanjang: val(s.fields.jakarta) });
+
+  // satu paragraf kosong di antara slip (ber-pageBreakBefore bila slip berikutnya membuka halaman baru), satu paragraf kosong sebelum
+  // judul foto (jangkar sisip slip baru), judul foto ber-pageBreakBefore, tanpa page break lama. Kosong = sudah rapi.
+  function layoutRequests(body) {
+    const good = goodSlips(body), ps = photoStart(body), ops = [];
+    good.forEach((s, i) => {
+      const pbEl = s.afterEl && s.afterEl.paragraph.elements.find((x) => x.pageBreak);   // page break yang menempel di akhir paragraf "Keterangan" (sisa penyisipan lama) menyisakan halaman kosong
+      if (pbEl) ops.push({ pos: pbEl.startIndex, reqs: [del(pbEl.startIndex, pbEl.endIndex)] });
+      const next = good[i + 1], boundary = next ? next.start : ps;
+      if (boundary == null) return;                                  // slip terakhir tanpa bagian foto: ekor dokumen dibiarkan
+      const gap = body.filter((e) => e.startIndex >= s.after && e.endIndex <= boundary);
+      if (!gap.every(isBlank)) return;                               // ada isi lain di sela slip: jangan disentuh
+      const want = !!next && i % 2 === 1;                            // slip ke-3, ke-5, ... memulai halaman baru
+      const reqs = [];
+      if (!gap.length) {
+        if (!s.afterEl) return;
+        const k = s.afterEl.endIndex;
+        reqs.push({ insertText: { location: { index: k - 1 }, text: '\n' } }, setPbb(k, k + 1, want));
+      } else {
+        // satu rentang dari awal sela sampai sebelum newline paragraf terakhir: tersisa SATU paragraf kosong. Rentang tak pernah berakhir
+        // tepat di awal tabel (Docs menolak "Cannot delete the requested range" untuk itu).
+        const gs = gap[0].startIndex, ge = gap[gap.length - 1].endIndex, last = gap[gap.length - 1];
+        if (ge - gs > 1) reqs.push(del(gs, ge - 1));
+        if (pbbOf(last) !== want) reqs.push(setPbb(gs, gs + 1, want));
+        if (!reqs.length) return;
+      }
+      ops.push({ pos: s.after, reqs });
+    });
+    headings(body).forEach((h, j) => {
+      const prev = body[body.indexOf(h) - 1], oldPB = j > 0 && prev && hasPB(prev) && isBlank(prev), reqs = [];
+      const shift = oldPB ? prev.endIndex - prev.startIndex : 0;      // page break lama sebelum judul halaman foto berikutnya dihapus (judul sudah memaksa halaman baru)
+      if (oldPB) reqs.push(del(prev.startIndex, prev.endIndex));
+      if (!pbbOf(h)) reqs.push(setPbb(h.startIndex - shift, h.endIndex - shift, true));
+      if (reqs.length) ops.push({ pos: oldPB ? prev.startIndex : h.startIndex, pri: 1, reqs });   // pri: judul lebih dulu daripada sisipan di indeks yang sama
+    });
+    return ops.sort((a, b) => b.pos - a.pos || (b.pri || 0) - (a.pri || 0)).flatMap((o) => o.reqs);
+  }
+  const needsTidy = (body) => lateSlips(body).length > 0 || layoutRequests(body).length > 0;
+
+  // ---- penerapan ke dokumen lewat konektor ----
+  const store = () => (globalThis.Lembur && globalThis.Lembur.loadPeriod ? globalThis.Lembur : require('./store.js'));
+  const upd = (call, docId, s, requests) => call('Google_Docs', 'update_doc', { documentId: docId, requests, ...(s.revisionId ? { writeControl: { requiredRevisionId: s.revisionId } } : {}) });
+
+  // slip yang terselip di bawah foto: sisipkan slip kosong di atas judul foto, salin isinya, lalu hapus yang lama
+  async function moveLate(call, docId, s, late) {
+    const S = store();
+    if (!mustMove(late)) { await upd(call, docId, s, [deleteSlipRequest(late)]); return S.loadPeriod(call, docId); }
+    const good = goodSlips(s.body), last = good[good.length - 1];
+    if (!last) throw new Error('Tidak ada slip di atas bagian foto untuk dijadikan acuan');
+    const anchor = s.body.find((e) => e.startIndex === last.after);
+    if (!anchor || !anchor.paragraph) throw new Error('Paragraf pengait slip baru tidak ditemukan. Periksa dokumen.');
+    const f = fieldValues(late);
+    await upd(call, docId, s, [D.buildInsertSlipRequest([last])]);
+    const s2 = await S.loadPeriod(call, docId), T = D.findEmptySlipTable(s2.body, last.start);
+    if (T === null) throw new Error('Slip baru tidak ditemukan setelah dibuat. Periksa dokumen sebelum mencoba lagi.');
+    await upd(call, docId, s2, D.buildCloneRequests(lateSlips(s2.body)[0], T));
+    const s3 = await S.loadPeriod(call, docId), ns = s3.slips.find((x) => x.start === T);
+    if (!ns) throw new Error('Slip salinan tidak terbaca. Periksa dokumen sebelum mencoba lagi.');
+    await upd(call, docId, s3, [deleteSlipRequest(lateSlips(s3.body)[0]), ...D.buildSlipRequests(ns, f)]);
+    return S.loadPeriod(call, docId);
+  }
+
+  // rapikan sampai tak ada lagi yang perlu diubah; mengembalikan keadaan terbaru (tanpa panggilan bila sudah rapi)
+  async function rapikan(call, docId, state) {
+    const S = store();
+    let s = state || (await S.loadPeriod(call, docId));
+    for (let n = 0; n < 40; n++) {
+      const reqs = layoutRequests(s.body);
+      if (reqs.length) { await upd(call, docId, s, reqs); s = await S.loadPeriod(call, docId); continue; }
+      const late = lateSlips(s.body)[0];
+      if (!late) return s;
+      s = await moveLate(call, docId, s, late);
+    }
+    throw new Error('Tata letak SPL belum rapi setelah beberapa percobaan. Periksa dokumen.');
+  }
+
+  // slip habis: rapikan dulu (slip baru wajib di atas foto), buat slip, rapikan lagi (2 slip per halaman)
+  async function tambahSlip(call, docId, state) {
+    const S = store();
+    let s = await rapikan(call, docId, state);
+    s = await S.addSlip(call, docId, s);
+    return rapikan(call, docId, s);
+  }
+
+  const api = { HEAD, photoStart, lateSlips, goodSlips, mustMove, deleteSlipRequest, fieldValues, layoutRequests, needsTidy, rapikan, tambahSlip };
+  if (typeof module !== 'undefined') module.exports = api;
+  globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
+})();
+
 (function () {
   const L = globalThis.Lembur || require('./logic.js');
   const D = globalThis.Lembur && globalThis.Lembur.parseRows ? globalThis.Lembur : require('./doctable.js');
