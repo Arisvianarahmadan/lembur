@@ -201,6 +201,31 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:-1;op
 .mst{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}.mo{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:600 12px var(--font);cursor:pointer;white-space:nowrap}.mo[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 select{height:56px;border-radius:18px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:600 15px var(--font);padding:0 12px;width:100%}
 [hidden]{display:none!important}
+
+/* Tema Natal: hanya menimpa warna (token) dan menambah hiasan; tata letak tidak berubah. Aktif lewat atribut data-natal di <html> (lihat tema.js) */
+:root[data-natal]{
+  --bg:#120F0E; --surface:#1D1715; --primary:#F0716B; --on-primary:#2A0B0C;
+  --green:#17402D; --on-green:#DDF0E0; --lav:#3A1B1D; --on-lav:#FFB4AE; --blue:#173A2A; --on-blue:#9FE3B8; --peach:#3A3014; --on-peach:#F2D679;
+  --text:#F4EFE2; --muted:#C9BDB0; --line:#6E5E58; --soft:#2A201D; --off:#2A201D; --off-text:#B5A79B; --dot:#F2D679; --handle:#5A4A44;
+  --shadow:0 0 0 1px #3A2C28; --g1:#5FD39A; --g2:#F0716B; --g3:#F2D679; --g4:#9FE3B8; --pos:#5FD39A; --sav:#F2D679;
+  --fiber:#F0716B; --led-on:#5FD39A; --led-today:#F2D679; --led-off:#3A2E2A; --jack:#120F0E; --jack-in:#2A201D; --sheen:rgba(240,113,107,.35); --navshadow:0 -1px 0 #3A2C28;
+}
+@media (prefers-color-scheme:light){:root[data-natal]:not([data-theme="dark"]){
+  --bg:#FAF5EF; --surface:#FFFFFF; --primary:#A32A2E; --on-primary:#FFFFFF;
+  --green:#DDEEDF; --on-green:#1F5A3F; --lav:#F8E1DE; --on-lav:#7B1F24; --blue:#E4EEF0; --on-blue:#1F4F57; --peach:#F6E8B8; --on-peach:#4A3410;
+  --text:#2B2A28; --muted:#5C5650; --line:#8A7F78; --soft:#F3EAE2; --off:#EFE6DE; --off-text:#5C5650; --dot:#A32A2E; --handle:#D9CCC2;
+  --shadow:0 6px 20px rgba(90,40,30,.10); --g1:#2E7D52; --g2:#A32A2E; --g3:#B8860B; --g4:#1F5A3F; --pos:#1F6B45; --sav:#8E1F25;
+  --fiber:#A32A2E; --led-on:#2E7D52; --led-today:#B8860B; --led-off:#D9CCC2; --jack:#F3EAE2; --jack-in:#E3D8CF; --sheen:rgba(163,42,46,.30); --navshadow:0 -6px 20px rgba(90,40,30,.10)}}
+:root[data-natal][data-theme="light"]{
+  --bg:#FAF5EF; --surface:#FFFFFF; --primary:#A32A2E; --on-primary:#FFFFFF;
+  --green:#DDEEDF; --on-green:#1F5A3F; --lav:#F8E1DE; --on-lav:#7B1F24; --blue:#E4EEF0; --on-blue:#1F4F57; --peach:#F6E8B8; --on-peach:#4A3410;
+  --text:#2B2A28; --muted:#5C5650; --line:#8A7F78; --soft:#F3EAE2; --off:#EFE6DE; --off-text:#5C5650; --dot:#A32A2E; --handle:#D9CCC2;
+  --shadow:0 6px 20px rgba(90,40,30,.10); --g1:#2E7D52; --g2:#A32A2E; --g3:#B8860B; --g4:#1F5A3F; --pos:#1F6B45; --sav:#8E1F25;
+  --fiber:#A32A2E; --led-on:#2E7D52; --led-today:#B8860B; --led-off:#D9CCC2; --jack:#F3EAE2; --jack-in:#E3D8CF; --sheen:rgba(163,42,46,.30); --navshadow:0 -6px 20px rgba(90,40,30,.10)}
+:root[data-natal] .nav button[aria-current=page]{background:var(--lav);color:var(--on-lav)}
+:root[data-natal-dekor] body{padding-top:52px}
+:root[data-natal-dekor] body::after{content:"";position:fixed;left:0;right:0;top:0;height:40px;z-index:3;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='40' viewBox='0 0 300 40'%3E%3Cpath d='M0 6Q50 28 100 6Q150 28 200 6Q250 28 300 6' fill='none' stroke='%23887A6E' stroke-width='2'/%3E%3Crect x='46' y='16' width='8' height='13' rx='4' fill='%23C0392B'/%3E%3Crect x='146' y='16' width='8' height='13' rx='4' fill='%23E8C766'/%3E%3Crect x='246' y='16' width='8' height='13' rx='4' fill='%232E7D52'/%3E%3C/svg%3E") repeat-x 0 0}
+:root[data-natal-dekor] .hero{background-image:radial-gradient(circle at 18% 22%,rgba(255,255,255,.14) 0 2px,transparent 3px),radial-gradient(circle at 78% 30%,rgba(255,255,255,.12) 0 1.5px,transparent 2.5px),radial-gradient(circle at 52% 14%,rgba(255,255,255,.12) 0 1.5px,transparent 2.5px),radial-gradient(circle at 90% 78%,rgba(255,255,255,.10) 0 2px,transparent 3px)}
 </style>
 
 <main id="app"><div class="splash"><div class="hub"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><h1>Catatan Kerja</h1><div class="small mono" id="boot">Menghubungkan ke Google…</div></div></main>
@@ -267,6 +292,22 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   const api = { pdfName, periodOf, startFor, validateEnd, fmtDate, parseDate, durationMin, fmtDuration };
+  if (typeof module !== 'undefined') module.exports = api;
+  globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
+})();
+
+// Tema Natal: aktif otomatis 1 Des - 6 Jan; pilihan disimpan per perangkat (hanya kenyamanan tampilan)
+(function () {
+  const KEY = 'lembur.tema', DEF = { mode: 'auto', dekor: true };
+  const natalAktif = (mode, d) => (mode === 'on' ? true : mode === 'off' ? false : d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6));
+  function bacaTema() { try { return { ...DEF, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) { return { ...DEF }; } }
+  function simpanTema(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} }
+  function terapkanTema(p, d, el) {
+    const on = natalAktif(p.mode, d);
+    if (on) el.setAttribute('data-natal', '1'); else el.removeAttribute('data-natal');
+    if (on && p.dekor) el.setAttribute('data-natal-dekor', '1'); else el.removeAttribute('data-natal-dekor');
+  }
+  const api = { natalAktif, bacaTema, simpanTema, terapkanTema };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
@@ -1979,6 +2020,13 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
   const TPL = L.TEMPLATES, tplName = (id) => (TPL.find((t) => t.id === id) || TPL[0]).name;
   const tplCards = (S) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${TPL.map((t) => `<button class="btn ${S.template === t.id ? '' : 'out'}" data-set="tpl-${t.id}" style="height:auto;min-height:56px;padding:10px;font-size:14px;flex-direction:column">${S.template === t.id ? I.check + ' ' : ''}${esc(t.name)}</button>`).join('')}${[3, 4].map((n) => `<div class="small" style="border:1px dashed var(--line,#ccc);border-radius:16px;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:.55">Templat ${n}<b style="font-size:10px;letter-spacing:.08em">SEGERA</b></div>`).join('')}</div>`;
+  let tema = L.bacaTema();
+  const terapTema = () => L.terapkanTema(tema, new Date(), document.documentElement);
+  terapTema();
+  const temaCard = () => `<div class="small" style="font-weight:700;margin-top:4px">Tema Natal</div>
+    <div role="radiogroup" aria-label="Tema Natal" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${[['auto', 'Otomatis'], ['on', 'Selalu'], ['off', 'Mati']].map(([k, n]) => `<button class="btn ${tema.mode === k ? '' : 'out'}" role="radio" aria-checked="${tema.mode === k}" data-tema="${k}" style="height:46px;font-size:14px">${n}</button>`).join('')}</div>
+    <div class="small" style="line-height:1.5">Otomatis: aktif 1 Des sampai 6 Jan, lalu kembali ke tampilan biasa.</div>
+    <button class="btn out" role="switch" aria-checked="${tema.dekor}" data-tema="dekor" style="height:46px;font-size:14px">Hiasan lampu dan salju: ${tema.dekor ? 'aktif' : 'mati'}</button>`;
   function viewSetup() {
     const first = !cfg, S = setup, baru = first && S.mode === 'baru';
     const f = (id, label, ph, v, extra = '') => `<label class="field"><span>${label}</span><input id="s-${id}" type="text" placeholder="${ph}" value="${esc(v)}" ${extra}></label>`;
@@ -1988,6 +2036,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     ${baru ? '' : f('doc', 'Tautan dokumen form lembur', 'https://docs.google.com/document/d/…', S.doc)}
     ${baru ? `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div>${tplCards(S)}` : ''}
     ${first ? '' : `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div><div style="display:flex;gap:8px;align-items:center"><div style="flex:1">${esc(tplName(S.template))}<div class="small">Dipakai untuk dokumen periode berikutnya. Dokumen yang sedang dipakai tidak berubah.</div></div><button class="btn out" data-set="tpl-pick" style="height:40px;font-size:13px">${S.pick ? 'Tutup' : 'Ganti'}</button></div>${S.pick ? tplCards(S) : ''}<button class="btn out" data-set="applylogo" ${S.busy ? 'disabled' : ''} style="height:44px;font-size:13px">Terapkan logo ${esc(tplName(S.template))} ke dokumen aktif</button><div class="small">Hanya mengganti gambar logo kiri di dokumen yang sedang dipakai. Isi form dan slip tidak berubah.</div>`}
+    ${temaCard()}
     <div class="small" style="font-weight:700;margin-top:4px">Profil</div>
     ${f('nama', 'Nama lengkap', 'mis. Budi Santoso', S.nama)}
     ${f('posisi', 'Posisi (juga dipakai sebagai jabatan di slip SPL)', 'mis. Network Operation Distribution Engineer', S.posisi)}
@@ -2493,9 +2542,10 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-np],[data-login],[data-fa],[data-cu]');
+    const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-tema],[data-np],[data-login],[data-fa],[data-cu]');
     if (!t) return;
     const d = t.dataset;
+    if (d.tema) { if (d.tema === 'dekor') tema.dekor = !tema.dekor; else tema.mode = d.tema; L.simpanTema(tema); terapTema(); return render(); }
     if (d.cu) return onCu(d);
     if (d.fa) return onFin(d);
     if (d.set === 'mode-baru' || d.set === 'mode-ada') { setup.mode = d.set === 'mode-baru' ? 'baru' : 'ada'; setup.err = null; return render(); }
