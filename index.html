@@ -645,14 +645,21 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const lastPara = (body, f) => { for (let i = body.length - 1; i >= 0; i--) if (body[i].paragraph && f(body[i])) return body[i]; return null; };
   const headings = (body) => body.filter((e) => e.paragraph && paraText(e).trim() === HEAD);
 
-  // tahap 1 (halaman baru): judul. Halaman pertama memakai page break yang sudah ada sebelum halaman kosong; halaman berikutnya menambah page break
+  const LYR = () => (globalThis.Lembur && globalThis.Lembur.goodSlips ? globalThis.Lembur : require('./layout.js'));
+  const pbb = (s, e) => ({ updateParagraphStyle: { range: { startIndex: s, endIndex: e }, paragraphStyle: { pageBreakBefore: true }, fields: 'pageBreakBefore' } });
+  // tahap 1 (halaman baru): judul yang memaksa halaman baru (pageBreakBefore). Halaman foto pertama ditaruh tepat setelah slip SPL terakhir
+  // (bukan "setelah page break terakhir" yang bisa berada di bawah slip lain); halaman berikutnya setelah tabel foto terakhir.
   function buildPageRequests(body) {
-    const tabs = body.filter(isPhotoTable);
-    if (tabs.length) { const at = tabs[tabs.length - 1].endIndex; return [{ insertText: { location: { index: at }, text: HEAD + '\n' } }, { insertPageBreak: { location: { index: at } } }]; }
-    const pb = lastPara(body, hasPB);
-    if (pb) return [{ insertText: { location: { index: pb.endIndex }, text: HEAD + '\n' } }];
+    const n = HEAD.length + 1, tabs = body.filter(isPhotoTable);
+    if (tabs.length) { const at = tabs[tabs.length - 1].endIndex; return [{ insertText: { location: { index: at }, text: HEAD + '\n' } }, pbb(at, at + n)]; }
+    const good = LYR().goodSlips(body), last = good[good.length - 1];
+    if (last) {
+      const nxt = body.find((e) => e.startIndex === last.after);
+      if (nxt && nxt.paragraph) return [{ insertText: { location: { index: last.after }, text: '\n' + HEAD + '\n' } }, pbb(last.after + 1, last.after + 1 + n)];
+      if (last.afterEl) { const k = last.afterEl.endIndex; return [{ insertText: { location: { index: k - 1 }, text: '\n' + HEAD } }, pbb(k, k + n)]; }
+    }
     const at = body[body.length - 1].endIndex - 1;
-    return [{ insertText: { location: { index: at }, text: HEAD + '\n' } }, { insertPageBreak: { location: { index: at } } }];
+    return [{ insertText: { location: { index: at }, text: HEAD + '\n' } }, pbb(at, at + n)];
   }
   // tahap 2: sisipkan tabel 3x3 tepat setelah judul terakhir dan beri gaya judul
   function buildTableRequests(body) {
@@ -690,7 +697,9 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const upd = (call, docId, s, requests) => call('Google_Docs', 'update_doc', { documentId: docId, requests, ...(s.revisionId ? { writeControl: { requiredRevisionId: s.revisionId } } : {}) });
   async function addPhoto(call, docId, date, uri, size) {
     const S = globalThis.Lembur || require('./store.js');
-    let s = await S.loadPeriod(call, docId), plan = planAdd(s.body, date);
+    let s = await S.loadPeriod(call, docId);
+    if (LYR().needsTidy(s.body)) s = await LYR().rapikan(call, docId, s);   // slip harus di atas foto, 2 per halaman
+    let plan = planAdd(s.body, date);
     if (plan.kind === 'page') {
       await upd(call, docId, s, buildPageRequests(s.body));
       s = await S.loadPeriod(call, docId); await upd(call, docId, s, buildTableRequests(s.body));
@@ -1634,11 +1643,21 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     let plan = L.prepareSave(st, inp);
     if (!plan.ok) { flash = { err: true, text: plan.error }; return render(); }
     flash = null;
+    if (L.needsTidy(st.body)) {
+      // SPL harus maks 2 per halaman, slip baru di atas bagian foto, foto di halaman sendiri: rapikan dulu, lalu rencanakan ulang
+      busy = true; flash = { text: 'Merapikan tata letak SPL dan foto…' }; render();
+      try { st = await L.rapikan(call, DOC_ID, st); } catch (e) {
+        busy = false; flash = { err: true, text: 'Tata letak gagal dirapikan: ' + errText(e) }; return render();
+      }
+      busy = false; flash = null;
+      plan = L.prepareSave(st, inp);
+      if (!plan.ok) { flash = { err: true, text: plan.error }; return render(); }
+    }
     if (plan.needsConfirm && !form.editing) { pending = plan; pending.date = date; return render(); }
     if (plan.noSlip) {
       // slip habis: buat slip baru di dokumen lebih dulu, lalu rencanakan ulang agar memakai slip itu
       busy = true; flash = { text: 'Slip SPL habis. Membuat slip baru di dokumen…' }; render();
-      try { st = await L.addSlip(call, DOC_ID, st); } catch (e) {
+      try { st = await L.tambahSlip(call, DOC_ID, st); } catch (e) {
         busy = false; flash = { err: true, text: 'Slip baru gagal dibuat: ' + errText(e) }; return render();
       }
       busy = false; flash = null;
@@ -1706,9 +1725,13 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       const copy = await call('Google_Drive', 'copy_file', { fileId: DOC_ID, title: 'SALINAN-CETAK (boleh dihapus)' });
       copyId = copy.id || (copy.file && copy.file.id);
       if (!copyId) throw new Error('Salinan dokumen gagal dibuat');
-      const cs = await L.loadPeriod(call, copyId);
+      let cs = await L.loadPeriod(call, copyId);
+      if (L.needsTidy(cs.body)) cs = await L.rapikan(call, copyId, cs);
       const trim = L.buildTrimRequest(cs.body, cs.slips, FOTO ? L.keepIndex(cs.body) : null);
-      if (trim) await call('Google_Docs', 'update_doc', { documentId: copyId, requests: trim });
+      if (trim) {
+        await call('Google_Docs', 'update_doc', { documentId: copyId, requests: trim });
+        await L.rapikan(call, copyId, null);   // slip kosong sudah dibuang: atur ulang agar tetap 2 slip per halaman
+      }
       const pdf = await call('Google_Drive', 'download_file_content', { fileId: copyId, exportMimeType: 'application/pdf' });
       const p = st.period;
       const out = await dl.save({ filename: L.pdfName(cfg && cfg.profile && cfg.profile.nama, filledRows().map((r) => r.date)), data: new Blob([b64(pdf)], { type: 'application/pdf' }) });
