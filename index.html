@@ -667,12 +667,12 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     if (r.content && r.content.tabs) r = r.content;
     if (!r.tabs && r.body) return { body: r.body.content, revisionId: r.revisionId }; // bentuk lama tanpa tab
     if (!r.tabs) throw new Error('Format hasil baca dokumen tidak dikenali');
-    return { body: r.tabs[0].documentTab.body.content, revisionId: r.revisionId };
+    return { body: r.tabs[0].documentTab.body.content, revisionId: r.revisionId, inlineObjects: r.tabs[0].documentTab.inlineObjects };
   }
 
   async function loadPeriod(call, docId) {
-    const { body, revisionId } = bodyOf(await call('Google_Docs', 'read_doc', { documentId: docId }));
-    return { body, revisionId, period: D.docPeriod(body), rows: D.parseRows(body), slips: D.parseSlips(body) };
+    const { body, revisionId, inlineObjects } = bodyOf(await call('Google_Docs', 'read_doc', { documentId: docId }));
+    return { body, revisionId, inlineObjects, period: D.docPeriod(body), rows: D.parseRows(body), slips: D.parseSlips(body) };
   }
 
   const hariOf = (s) => D.parseDocDate(s.fields.hari.text.replace(/^[^:]*:\s*/, ''));
@@ -763,7 +763,8 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
 (function () {
   const L = globalThis.Lembur || require('./logic.js');
   const D = globalThis.Lembur && globalThis.Lembur.parseDocDate ? globalThis.Lembur : require('./doctable.js');
-  const HEAD = 'FOTO BUKTI LEMBUR', CELL_W = 156, ROW_H = 170;
+  const HEAD = 'FOTO BUKTI LEMBUR', CELL_W = 156, ROW_H = 192;
+  const PUTIH = { color: { color: { rgbColor: { red: 1, green: 1, blue: 1 } } }, width: { magnitude: 1, unit: 'PT' }, dashStyle: 'SOLID' };
   const paraText = (p) => (p.paragraph ? p.paragraph.elements.map((e) => (e.textRun ? e.textRun.content : '')).join('') : '');
   const hasPB = (e) => !!e.paragraph && e.paragraph.elements.some((x) => x.pageBreak);
   const hasImg = (c) => c.content.some((p) => p.paragraph && p.paragraph.elements.some((x) => x.inlineObjectElement));
@@ -836,8 +837,8 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const loc = { tableStartLocation: { index: t.startIndex } }, out = [
       { updateTableColumnProperties: { ...loc, columnIndices: [0, 1, 2], tableColumnProperties: { widthType: 'FIXED_WIDTH', width: { magnitude: CELL_W, unit: 'PT' } }, fields: 'widthType,width' } },
       { updateTableRowStyle: { ...loc, rowIndices: [0, 1, 2], tableRowStyle: { minRowHeight: { magnitude: ROW_H, unit: 'PT' } }, fields: 'minRowHeight' } }];
-    const pad = { magnitude: 3, unit: 'PT' };
-    out.push({ updateTableCellStyle: { tableRange: { tableCellLocation: { ...loc, rowIndex: 0, columnIndex: 0 }, rowSpan: 3, columnSpan: 3 }, tableCellStyle: { contentAlignment: 'MIDDLE', paddingTop: pad, paddingBottom: pad, paddingLeft: pad, paddingRight: pad }, fields: 'contentAlignment,paddingTop,paddingBottom,paddingLeft,paddingRight' } });
+    const pad = { magnitude: 0, unit: 'PT' };
+    out.push({ updateTableCellStyle: { tableRange: { tableCellLocation: { ...loc, rowIndex: 0, columnIndex: 0 }, rowSpan: 3, columnSpan: 3 }, tableCellStyle: { contentAlignment: 'MIDDLE', paddingTop: pad, paddingBottom: pad, paddingLeft: pad, paddingRight: pad, borderTop: PUTIH, borderBottom: PUTIH, borderLeft: PUTIH, borderRight: PUTIH }, fields: 'contentAlignment,paddingTop,paddingBottom,paddingLeft,paddingRight,borderTop,borderBottom,borderLeft,borderRight' } });
     return out;
   }
 
@@ -850,14 +851,38 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const h = headings(before).pop(); return h ? h.startIndex : tabs[0].startIndex;
   }
 
-  // ukuran tampil dalam kotak 140x125 pt dengan rasio asli
-  function fitSize(w, h) { const k = Math.min(140 / w, 125 / h); return { w: Math.round(w * k), h: Math.round(h * k) }; }
+  // tabel foto lama (garis hitam, jarak dalam sel) dirapikan ke gaya putih penuh; yang sudah putih dibiarkan
+  const sudahPutih = (t) => { const c = (((t.table.tableRows[0] || {}).tableCells || [])[0] || {}).tableCellStyle, k = c && c.borderTop && c.borderTop.color && c.borderTop.color.color && c.borderTop.color.color.rgbColor; return !!k && k.red === 1 && k.green === 1 && k.blue === 1; };
+  const formatOldRequests = (body) => body.filter(isPhotoTable).filter((t) => !sudahPutih(t)).flatMap(buildTableFormat);
+
+  // ukuran tampil sebesar kotak 154x172 pt dengan rasio asli (foto lanjang selebar kotak, foto tegak setinggi kotak)
+  function fitSize(w, h) { const k = Math.min(154 / w, 172 / h); return { w: Math.round(w * k), h: Math.round(h * k) }; }
+
+  // foto lama ikut dibesarkan sekotak: ganti gambar (hapus 1 karakter + sisip ulang di indeks sama, jadi indeks lain tidak bergeser)
+  function perbesarRequests(body, inlineObjects) {
+    const out = [];
+    body.filter(isPhotoTable).forEach((t) => t.table.tableRows.forEach((row) => row.tableCells.forEach((c) => c.content.forEach((p) => (p.paragraph ? p.paragraph.elements : []).forEach((el) => {
+      if (!el.inlineObjectElement) return;
+      const o = ((inlineObjects || {})[el.inlineObjectElement.inlineObjectId] || {}).inlineObjectProperties;
+      const e = o && o.embeddedObject, uri = e && e.imageProperties && e.imageProperties.contentUri, sz = e && e.size;
+      if (!uri || !sz || !sz.width || !sz.height) return;
+      const w = sz.width.magnitude, h = sz.height.magnitude, n = fitSize(w, h);
+      if (n.w <= w + 2 && n.h <= h + 2) return;
+      const i = el.startIndex;
+      out.push({ at: i, r: [{ deleteContentRange: { range: { startIndex: i, endIndex: i + 1 } } }, { insertInlineImage: { location: { index: i }, uri, objectSize: { width: { magnitude: n.w, unit: 'PT' }, height: { magnitude: n.h, unit: 'PT' } } } }] });
+    })))));
+    return out.sort((a, b) => b.at - a.at).flatMap((x) => x.r);
+  }
 
   const upd = (call, docId, s, requests) => call('Google_Docs', 'update_doc', { documentId: docId, requests, ...(s.revisionId ? { writeControl: { requiredRevisionId: s.revisionId } } : {}) });
   async function addPhoto(call, docId, date, uri, size) {
     const S = globalThis.Lembur || require('./store.js');
     let s = await S.loadPeriod(call, docId);
     if (LYR().needsTidy(s.body)) s = await LYR().rapikan(call, docId, s);   // slip harus di atas foto, 2 per halaman
+    const lama = formatOldRequests(s.body);
+    if (lama.length) { await upd(call, docId, s, lama); s = await S.loadPeriod(call, docId); }   // tabel foto lama ikut bergaya putih
+    const besar = perbesarRequests(s.body, s.inlineObjects);   // best-effort: gagal tidak boleh menggagalkan tambah foto
+    if (besar.length) { try { await upd(call, docId, s, besar); } catch (e) { /* foto lama tetap ukuran semula */ } s = await S.loadPeriod(call, docId); }
     let plan = planAdd(s.body, date);
     if (plan.kind === 'page') {
       await upd(call, docId, s, buildPageRequests(s.body));
@@ -878,7 +903,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     await upd(call, docId, s, buildClearRequests(cell)); return S.loadPeriod(call, docId);
   }
 
-  const api = { parsePhotos, planAdd, buildFillRequests, buildClearRequests, buildPageRequests, buildTableRequests, findNewTable, buildTableFormat, keepIndex, fitSize, addPhoto, removePhoto };
+  const api = { parsePhotos, planAdd, buildFillRequests, buildClearRequests, buildPageRequests, buildTableRequests, findNewTable, buildTableFormat, formatOldRequests, perbesarRequests, keepIndex, fitSize, addPhoto, removePhoto };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
@@ -1439,6 +1464,35 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const api = { makeForm, load, add, create, attach };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, { cutistore: api });
+})();
+
+// Panduan singkat saat pertama dipakai: kartu langkah demi langkah yang bisa dilewati. Status "sudah lihat" disimpan per perangkat.
+(function () {
+  const KEY = 'lembur.tour';
+  const STEPS = [
+    { judul: 'Selamat datang', isi: 'Aplikasi ini mencatat lembur langsung ke dokumen form dan slip SPL di Google Drive-mu. Ikuti 6 langkah singkat ini, atau lewati kapan saja.' },
+    { judul: '1. Atur aplikasi', isi: 'Pilih Buat dokumen baru (atau tempel tautan dokumen yang sudah ada), pilih templat, lalu isi nama, posisi, lokasi, dan NIK. Cukup sekali.' },
+    { judul: '2. Tambah lembur', isi: 'Di Dashboard ketuk Tambah lembur: pilih tanggal shift, jadwal kerja, jam selesai, lokasi, dan keterangan kegiatan. Form dan slip SPL terisi otomatis.' },
+    { judul: '3. Foto bukti', isi: 'Lampirkan foto saat menyimpan, atau menyusul lewat menu Lembur (rekap) dengan Tambah foto. Foto masuk ke halaman FOTO BUKTI LEMBUR.' },
+    { judul: '4. Cek di rekap', isi: 'Menu Lembur menampilkan semua tanggal yang sudah terisi. Ketuk satu baris untuk mengubah atau menghapusnya.' },
+    { judul: '5. Cetak PDF', isi: 'Di Lembur buka Cetak PDF, periksa ringkasannya, lalu unduh PDF atau buka di Google Docs untuk dicetak dan ditandatangani.' },
+    { judul: '6. Periode baru', isi: 'Saat periode berganti, ketuk Buat dokumen periode di Dashboard. Panduan ini bisa dibuka lagi dari Pengaturan.' },
+  ];
+  const perluTur = (st) => { try { return !st.getItem(KEY); } catch (e) { return false; } };
+  const tandaiTur = (st) => { try { st.setItem(KEY, '1'); } catch (e) {} };
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  function tourHtml(i) {
+    const s = STEPS[i], n = STEPS.length, akhir = i === n - 1;
+    const dots = STEPS.map((_, k) => `<i style="width:${k === i ? 18 : 6}px;height:6px;border-radius:3px;background:${k === i ? 'var(--accent,#3f716a)' : 'var(--handle,#ccc)'}"></i>`).join('');
+    return `<div class="scrim mid"><div class="dialog" role="dialog" aria-label="Panduan pemakaian" style="gap:14px;text-align:left;align-items:stretch">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="small mono">${i + 1} / ${n}</span>${akhir ? '' : '<button class="btn out" data-tour="skip" style="width:auto;height:34px;padding:0 14px;font-size:13px">Lewati</button>'}</div>
+      <h2 style="font-size:22px;margin:0">${esc(s.judul)}</h2><div style="line-height:1.55;font-size:15px">${esc(s.isi)}</div>
+      <div style="display:flex;gap:5px;justify-content:center;align-items:center">${dots}</div>
+      <div style="display:flex;gap:8px">${i > 0 ? '<button class="btn out" data-tour="prev" style="flex:1;height:48px">Kembali</button>' : ''}<button class="btn" data-tour="next" style="flex:2;height:48px">${akhir ? 'Mulai' : 'Lanjut'}</button></div></div></div>`;
+  }
+  const api = { STEPS, perluTur, tandaiTur, tourHtml };
+  if (typeof module !== 'undefined') module.exports = api;
+  globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
 
 // Lapisan web mandiri: login Google (GIS) + REST API Google, dengan antarmuka mirip konektor
@@ -2035,7 +2089,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     <div class="msg">${baru ? 'Dokumen form lembur dan slip SPL dibuatkan otomatis di Google Drive kamu, sudah terisi datamu.' : 'Tempel tautan dokumen form lembur yang sudah ada. Data profil dibaca dari dokumen itu.'}</div>` : ''}
     ${baru ? '' : f('doc', 'Tautan dokumen form lembur', 'https://docs.google.com/document/d/…', S.doc)}
     ${baru ? `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div>${tplCards(S)}` : ''}
-    ${first ? '' : `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div><div style="display:flex;gap:8px;align-items:center"><div style="flex:1">${esc(tplName(S.template))}<div class="small">Dipakai untuk dokumen periode berikutnya. Dokumen yang sedang dipakai tidak berubah.</div></div><button class="btn out" data-set="tpl-pick" style="height:40px;font-size:13px">${S.pick ? 'Tutup' : 'Ganti'}</button></div>${S.pick ? tplCards(S) : ''}<button class="btn out" data-set="applylogo" ${S.busy ? 'disabled' : ''} style="height:44px;font-size:13px">Terapkan logo ${esc(tplName(S.template))} ke dokumen aktif</button><div class="small">Hanya mengganti gambar logo kiri di dokumen yang sedang dipakai. Isi form dan slip tidak berubah.</div>`}
+    ${first ? '' : `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div><div style="display:flex;gap:12px;align-items:center;justify-content:space-between"><div style="flex:1;min-width:0"><b style="font-size:16px">${esc(tplName(S.template))}</b><div class="small" style="margin-top:2px">Dipakai untuk dokumen periode berikutnya. Dokumen yang sedang dipakai tidak berubah.</div></div><button class="btn out" data-set="tpl-pick" style="flex:none;width:auto;min-width:84px;padding:0 18px;height:40px;font-size:13px">${S.pick ? 'Tutup' : 'Ganti'}</button></div>${S.pick ? tplCards(S) : ''}<button class="btn out" data-set="applylogo" ${S.busy ? 'disabled' : ''} style="height:44px;font-size:13px">Terapkan logo ${esc(tplName(S.template))} ke dokumen aktif</button><div class="small">Hanya mengganti gambar logo kiri di dokumen yang sedang dipakai. Isi form dan slip tidak berubah.</div>`}
     ${temaCard()}
     <div class="small" style="font-weight:700;margin-top:4px">Profil</div>
     ${f('nama', 'Nama lengkap', 'mis. Budi Santoso', S.nama)}
@@ -2048,7 +2102,8 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="small" style="flex:1;min-width:200px;line-height:1.5">Tempel tautan Sheet yang sudah ada, atau salin tautan ini untuk dipakai di perangkat lain. Dikosongkan = keuangan diputuskan dari aplikasi (isi Sheet tidak dihapus).</div>${S.finlink ? '<button class="btn out" data-set="copyfin" style="height:40px;font-size:13px;width:auto;padding:0 14px">Salin tautan</button>' : ''}</div>
     ${S.err ? `<div class="msg err">${esc(S.err)}</div>` : ''}${S.msg ? `<div class="msg">${esc(S.msg)}</div>` : ''}
     <button class="btn" data-set="save" ${S.busy ? 'disabled' : ''}>${I.check} ${S.busy ? 'Memproses…' : baru ? 'Buat dokumen saya' : first ? 'Hubungkan dokumen' : 'Simpan pengaturan'}</button>
-    ${first ? '' : `<div class="small" style="text-align:center">Perubahan profil ikut diterapkan ke dokumen yang sedang dipakai.</div>`}`;
+    ${first ? '' : `<div class="small" style="text-align:center">Perubahan profil ikut diterapkan ke dokumen yang sedang dipakai.</div>`}
+    <button class="btn out" data-tour="open" style="height:44px;font-size:13px">Lihat panduan pemakaian</button>`;
   }
   const missing = (p, need) => need.filter((k) => !p[k]).map((k) => ({ nama: 'Nama', posisi: 'Posisi', lokasi: 'Lokasi', nik: 'NIK' }[k]));
   async function onSetup() {
@@ -2529,7 +2584,10 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   const navItems = () => [['home', 'Beranda', I.home], ['lembur', 'Lembur', I.clock], ['uang', 'Uang', I.wallet], ['cuti', 'Cuti', I.cal], ...(cfg && cfg.sheetId ? [['data', 'Data', I.grid]] : [])];
+  let tourI = -1, tourChecked = false;   // panduan pertama kali: -1 = tertutup
+  const tourStore = () => { try { return localStorage; } catch (e) { return { getItem() { throw 0; } }; } };
   function render() {
+    if (!tourChecked && (view === 'setup' || view === 'home')) { tourChecked = true; if (L.perluTur(tourStore())) tourI = 0; }
     const keep = document.activeElement && document.activeElement.id;
     const sel = keep && document.activeElement.selectionStart;
     $('#app').className = view !== lastView ? 'enter' : ''; lastView = view;
@@ -2537,14 +2595,22 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const showNav = ['home', 'lembur', 'data', 'uang', 'cuti', 'riwayat', 'target'].includes(view), curNav = { riwayat: 'uang', target: 'uang' }[view] || view;
     $('#nav').hidden = !showNav;
     $('#nav').innerHTML = navItems().map(([k, n, ic]) => `<button data-go="${k}" ${curNav === k ? 'aria-current="page"' : ''}>${ic}${n}</button>`).join('');
-    $('#over').innerHTML = fin.sheet && fin.tx ? finSheetHtml() : saved ? savedDialog() : pending ? confirmSheet() : rowSheet ? rowSheetHtml() : cal ? calSheet() : '';
+    $('#over').innerHTML = tourI >= 0 ? L.tourHtml(tourI) : fin.sheet && fin.tx ? finSheetHtml() : saved ? savedDialog() : pending ? confirmSheet() : rowSheet ? rowSheetHtml() : cal ? calSheet() : '';
     if (keep) { const el = document.getElementById(keep); if (el) { el.focus(); try { el.setSelectionRange(sel, sel); } catch (e) {} } }
   }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-tema],[data-np],[data-login],[data-fa],[data-cu]');
+    const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-tema],[data-np],[data-login],[data-fa],[data-cu],[data-tour]');
     if (!t) return;
     const d = t.dataset;
+    if (d.tour) {
+      const n = L.STEPS.length;
+      if (d.tour === 'open') tourI = 0;
+      else if (d.tour === 'prev') tourI = Math.max(0, tourI - 1);
+      else if (d.tour === 'next' && tourI < n - 1) tourI++;
+      else { tourI = -1; L.tandaiTur(tourStore()); }   // lewati atau selesai
+      return render();
+    }
     if (d.tema) { if (d.tema === 'dekor') tema.dekor = !tema.dekor; else tema.mode = d.tema; L.simpanTema(tema); terapTema(); return render(); }
     if (d.cu) return onCu(d);
     if (d.fa) return onFin(d);
