@@ -875,6 +875,19 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   const upd = (call, docId, s, requests) => call('Google_Docs', 'update_doc', { documentId: docId, requests, ...(s.revisionId ? { writeControl: { requiredRevisionId: s.revisionId } } : {}) });
+  // rapikan dokumen lama saat aplikasi dibuka: garis kotak putih + foto lama diperbesar. Diam bila sudah rapi atau gagal.
+  async function rapikanFoto(call, docId) {
+    const S = globalThis.Lembur || require('./store.js'); let n = 0;
+    const muat = async () => S.bodyOf(await call('Google_Docs', 'read_doc', { documentId: docId }));
+    try {
+      let s = await muat();
+      const lama = formatOldRequests(s.body);
+      if (lama.length) { await upd(call, docId, s, lama); n += lama.length; s = await muat(); }
+      const besar = perbesarRequests(s.body, s.inlineObjects);
+      if (besar.length) { await upd(call, docId, s, besar); n += besar.length; }
+    } catch (e) { /* best-effort */ }
+    return n;
+  }
   async function addPhoto(call, docId, date, uri, size) {
     const S = globalThis.Lembur || require('./store.js');
     let s = await S.loadPeriod(call, docId);
@@ -903,7 +916,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     await upd(call, docId, s, buildClearRequests(cell)); return S.loadPeriod(call, docId);
   }
 
-  const api = { parsePhotos, planAdd, buildFillRequests, buildClearRequests, buildPageRequests, buildTableRequests, findNewTable, buildTableFormat, formatOldRequests, perbesarRequests, keepIndex, fitSize, addPhoto, removePhoto };
+  const api = { parsePhotos, planAdd, buildFillRequests, buildClearRequests, buildPageRequests, buildTableRequests, findNewTable, buildTableFormat, formatOldRequests, perbesarRequests, rapikanFoto, keepIndex, fitSize, addPhoto, removePhoto };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
@@ -2723,6 +2736,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     view = 'home';
     await reload();
     render();
+    if (FOTO) L.rapikanFoto(call, DOC_ID).then((n) => (n ? reload().then(render) : 0)).catch(() => {});   // garis kotak putih + foto lama diperbesar, sekali saat dibuka
   }
   async function boot() {
     try {
