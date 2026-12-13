@@ -980,7 +980,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   // templat dokumen: tata letak tabel harus identik, hanya logo kiri yang beda
   // logo harus beralamat publik (Docs menolak alamat gambar internal); file ada di situs GitHub Pages
   const LOGO_BASE = 'https://arisvianarahmadan.github.io/lembur/';
-  const TEMPLATES = [{ id: 'dgm', name: 'DGM', doc: TEMPLATE_ID, cuti: '1wdRiUdObA56kfLEVxN4t8SP_tF2Nqr1mRcNDvdA2k8U', logo: LOGO_BASE + 'logo-dgm.png' }, { id: 'mitra', name: 'Mitra Kerja', doc: '1r5BnZZ47aoDEZ9JqdVYEH5scXumTIzzxMM1pigOz27Q', cuti: '1DzlxriVo2EQMX0NaNzL_4Awd3zS_W7opkz90Z5HS_9Y', logo: LOGO_BASE + 'logo-mitra.png' }, { id: 'sigma', name: 'Sigma', doc: TEMPLATE_ID, cuti: '1wdRiUdObA56kfLEVxN4t8SP_tF2Nqr1mRcNDvdA2k8U', logo: LOGO_BASE + 'logo-sigma.png', swapLogo: true }];   // Sigma = DGM + logo diganti saat salinan dibuat
+  const TEMPLATES = [{ id: 'dgm', name: 'DGM', doc: TEMPLATE_ID, cuti: '1wdRiUdObA56kfLEVxN4t8SP_tF2Nqr1mRcNDvdA2k8U', logo: LOGO_BASE + 'logo-dgm.png' }, { id: 'mitra', name: 'Mitra Kerja', doc: '1r5BnZZ47aoDEZ9JqdVYEH5scXumTIzzxMM1pigOz27Q', cuti: '1DzlxriVo2EQMX0NaNzL_4Awd3zS_W7opkz90Z5HS_9Y', logo: LOGO_BASE + 'logo-mitra.png' }, { id: 'sigma', name: 'Sigma', doc: TEMPLATE_ID, cuti: '15kpGI2BY3slkg-t3_pojJGkLE0ttqFWoGPOEl9gMb7g', logo: LOGO_BASE + 'logo-sigma.png', swapLogo: true }];   // Sigma = DGM + logo diganti saat salinan dibuat
   const templateDoc = (id) => (TEMPLATES.find((t) => t.id === id) || TEMPLATES[0]).doc;
   const cutiTemplate = (id) => (TEMPLATES.find((t) => t.id === id) || TEMPLATES[0]).cuti;
   // ganti gambar logo kiri (yang paling kiri) di dokumen yang sudah ada; ukuran dan posisi kotak tetap, isi dokumen tidak disentuh
