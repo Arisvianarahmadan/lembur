@@ -980,7 +980,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   // templat dokumen: tata letak tabel harus identik, hanya logo kiri yang beda
   // logo harus beralamat publik (Docs menolak alamat gambar internal); file ada di situs GitHub Pages
   const LOGO_BASE = 'https://arisvianarahmadan.github.io/lembur/';
-  const TEMPLATES = [{ id: 'dgm', name: 'DGM', doc: TEMPLATE_ID, cuti: '1wdRiUdObA56kfLEVxN4t8SP_tF2Nqr1mRcNDvdA2k8U', logo: LOGO_BASE + 'logo-dgm.png' }, { id: 'mitra', name: 'Mitra Kerja', doc: '1r5BnZZ47aoDEZ9JqdVYEH5scXumTIzzxMM1pigOz27Q', cuti: '1DzlxriVo2EQMX0NaNzL_4Awd3zS_W7opkz90Z5HS_9Y', logo: LOGO_BASE + 'logo-mitra.png' }];
+  const TEMPLATES = [{ id: 'dgm', name: 'DGM', doc: TEMPLATE_ID, cuti: '1wdRiUdObA56kfLEVxN4t8SP_tF2Nqr1mRcNDvdA2k8U', logo: LOGO_BASE + 'logo-dgm.png' }, { id: 'mitra', name: 'Mitra Kerja', doc: '1r5BnZZ47aoDEZ9JqdVYEH5scXumTIzzxMM1pigOz27Q', cuti: '1DzlxriVo2EQMX0NaNzL_4Awd3zS_W7opkz90Z5HS_9Y', logo: LOGO_BASE + 'logo-mitra.png' }, { id: 'sigma', name: 'Sigma', doc: TEMPLATE_ID, cuti: '1wdRiUdObA56kfLEVxN4t8SP_tF2Nqr1mRcNDvdA2k8U', logo: LOGO_BASE + 'logo-sigma.png', swapLogo: true }];   // Sigma = DGM + logo diganti saat salinan dibuat
   const templateDoc = (id) => (TEMPLATES.find((t) => t.id === id) || TEMPLATES[0]).doc;
   const cutiTemplate = (id) => (TEMPLATES.find((t) => t.id === id) || TEMPLATES[0]).cuti;
   // ganti gambar logo kiri (yang paling kiri) di dokumen yang sudah ada; ukuran dan posisi kotak tetap, isi dokumen tidak disentuh
@@ -1054,11 +1054,13 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const idOf = (r) => { const x = typeof r === 'string' ? JSON.parse(r) : r; return x.id || (x.content && x.content.id); };
 
   // buat dokumen baru dari templat; bila gagal di tengah, salinan dibuang agar Drive tidak berantakan
-  async function createDoc(call, p, start, templateId = TEMPLATE_ID) {
+  async function createDoc(call, p, start, templateId = TEMPLATE_ID, tplId) {
     const copy = await call('Google_Drive', 'copy_file', { fileId: templateId, title: `OT - ${p.nama.trim()} (${L.fmtDate(start)})` });
     const id = idOf(copy);
     if (!id) throw new Error('Salinan templat gagal dibuat. Pastikan templat bisa dibuka oleh akun Google kamu.');
     try {
+      const tp = TEMPLATES.find((t) => t.id === tplId);
+      if (tp && tp.swapLogo) { try { await applyLogo(call, id, tp.id); } catch (e) { /* logo tertinggal bawaan templat; bisa diterapkan dari Pengaturan */ } }
       let s = await S.loadPeriod(call, id);
       const a1 = { documentId: id, requests: buildStage1(s.body, start, p) };
       if (s.revisionId) a1.writeControl = { requiredRevisionId: s.revisionId };
@@ -2153,7 +2155,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
         const need = missing(p, ['nama', 'posisi', 'lokasi', 'nik']);
         if (need.length) return fail(need.join(', ') + ' wajib diisi.');
         S.busy = true; render();
-        const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(S.template));
+        const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(S.template), S.template);
         applyCfg({ docId: r.id, template: S.template, profile: p, sheetId, finId: (cfg && cfg.finId) || '', cutiId: (cfg && cfg.cutiId) || '' }); writeCfg(cfg); st = r.state;
         toast('Dokumen lembur dibuat di Drive kamu');
       } else {
@@ -2201,7 +2203,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     if (!p || !p.nama || !p.posisi || !p.lokasi || !p.nik) { view = 'setup'; setup = blankSetup({ ...(p || {}), template: (cfg && cfg.template) || 'dgm', finlink: finUrl(), sheet: cfg && cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '', doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', err: 'Lengkapi profil dulu (nama, posisi, lokasi, NIK), lalu coba lagi.' }); return render(); }
     busy = true; flash = { text: 'Membuat dokumen periode baru di Drive kamu…' }; render();
     try {
-      const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(cfg.template));
+      const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(cfg.template), cfg.template);
       applyCfg({ ...cfg, docId: r.id }); writeCfg(cfg); st = r.state; flash = null; toast('Dokumen periode baru siap dipakai');
     } catch (e) { flash = { err: true, text: 'Dokumen periode baru gagal dibuat: ' + errText(e) }; }
     busy = false; render();
