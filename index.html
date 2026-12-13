@@ -1466,29 +1466,49 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, { cutistore: api });
 })();
 
-// Panduan singkat saat pertama dipakai: kartu langkah demi langkah yang bisa dilewati. Status "sudah lihat" disimpan per perangkat.
+// Panduan pemakaian pertama: kartu yang menyorot langsung tombol/ikon aplikasi, bisa dilewati. Dua fase: setup (layar Atur aplikasi) dan home (Dashboard).
+// Status "sudah lihat" disimpan per perangkat. Penempatan sorotan dihitung dari posisi elemen yang diukur aplikasi.
 (function () {
   const KEY = 'lembur.tour';
-  const STEPS = [
-    { judul: 'Selamat datang', isi: 'Aplikasi ini mencatat lembur langsung ke dokumen form dan slip SPL di Google Drive-mu. Ikuti 6 langkah singkat ini, atau lewati kapan saja.' },
-    { judul: '1. Atur aplikasi', isi: 'Pilih Buat dokumen baru (atau tempel tautan dokumen yang sudah ada), pilih templat, lalu isi nama, posisi, lokasi, dan NIK. Cukup sekali.' },
-    { judul: '2. Tambah lembur', isi: 'Di Dashboard ketuk Tambah lembur: pilih tanggal shift, jadwal kerja, jam selesai, lokasi, dan keterangan kegiatan. Form dan slip SPL terisi otomatis.' },
-    { judul: '3. Foto bukti', isi: 'Lampirkan foto saat menyimpan, atau menyusul lewat menu Lembur (rekap) dengan Tambah foto. Foto masuk ke halaman FOTO BUKTI LEMBUR.' },
-    { judul: '4. Cek di rekap', isi: 'Menu Lembur menampilkan semua tanggal yang sudah terisi. Ketuk satu baris untuk mengubah atau menghapusnya.' },
-    { judul: '5. Cetak PDF', isi: 'Di Lembur buka Cetak PDF, periksa ringkasannya, lalu unduh PDF atau buka di Google Docs untuk dicetak dan ditandatangani.' },
-    { judul: '6. Periode baru', isi: 'Saat periode berganti, ketuk Buat dokumen periode di Dashboard. Panduan ini bisa dibuka lagi dari Pengaturan.' },
-  ];
-  const perluTur = (st) => { try { return !st.getItem(KEY); } catch (e) { return false; } };
-  const tandaiTur = (st) => { try { st.setItem(KEY, '1'); } catch (e) {} };
+  const STEPS = {
+    setup: [
+      { judul: 'Selamat datang', isi: 'Aplikasi ini mencatat lembur langsung ke dokumen form dan slip SPL di Google Drive-mu. Kami tunjukkan dulu cara mengatur aplikasi. Lewati kapan saja.' },
+      { sel: '[data-set="mode-baru"]', judul: '1. Pilih dokumen', isi: 'Pilih Buat dokumen baru bila belum punya, atau Sudah punya dokumen untuk menempel tautan dokumenmu.' },
+      { sel: '[data-set^="tpl-"]', judul: '2. Pilih templat', isi: 'Pilih templat form yang dipakai kantormu, misalnya DGM atau Mitra Kerja.' },
+      { sel: '#s-nama', judul: '3. Isi profil', isi: 'Isi nama, posisi, lokasi branch, dan NIK. Data ini tercetak di form dan slip SPL. Cukup sekali.' },
+      { sel: '[data-set="save"]', judul: '4. Buat dokumen', isi: 'Ketuk tombol ini setelah profil terisi. Dokumen dibuat otomatis di Google Drive-mu.' },
+    ],
+    home: [
+      { judul: 'Ini Dashboard', isi: 'Di sini kamu melihat ringkasan lembur periode berjalan. Ikuti sorotan berikut untuk mengenal tombol utamanya.' },
+      { sel: '[data-new]', judul: 'Tambah lembur', isi: 'Ketuk ini setiap selesai lembur: pilih tanggal shift, jadwal, jam selesai, lokasi, dan kegiatan. Form dan slip SPL terisi otomatis. Foto bukti bisa dilampirkan di sini.' },
+      { sel: '[data-go="lembur"]', judul: 'Rekap, foto, dan cetak', isi: 'Buka Lembur untuk melihat semua tanggal, mengubah atau menghapus, menambah foto bukti, dan Cetak PDF untuk diunduh atau dicetak.' },
+      { sel: '[data-go="uang"]', judul: 'Keuangan', isi: 'Catat pemasukan dan pengeluaran, lihat saldo, anggaran, dan perkiraan uang lembur.' },
+      { sel: '#nav', judul: 'Menu bawah', isi: 'Pindah antara Beranda, Lembur, Uang, dan Cuti dari sini.' },
+      { sel: '[data-go="setup"]', judul: 'Pengaturan', isi: 'Ubah profil, templat, dan tema di sini. Panduan ini bisa dibuka lagi dari Pengaturan.' },
+    ],
+  };
+  const FASE = Object.keys(STEPS);
+  const k = (f) => KEY + (f ? '.' + f : '');
+  const perluTur = (st, f) => { try { return !st.getItem(k(f)); } catch (e) { return false; } };
+  const tandaiTur = (st, f) => { try { (f ? [f] : FASE).forEach((x) => st.setItem(k(x), '1')); } catch (e) {} };
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  function tourHtml(i) {
-    const s = STEPS[i], n = STEPS.length, akhir = i === n - 1;
-    const dots = STEPS.map((_, k) => `<i style="width:${k === i ? 18 : 6}px;height:6px;border-radius:3px;background:${k === i ? 'var(--accent,#3f716a)' : 'var(--handle,#ccc)'}"></i>`).join('');
-    return `<div class="scrim mid"><div class="dialog" role="dialog" aria-label="Panduan pemakaian" style="gap:14px;text-align:left;align-items:stretch">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span class="small mono">${i + 1} / ${n}</span>${akhir ? '' : '<button class="btn out" data-tour="skip" style="width:auto;height:34px;padding:0 14px;font-size:13px">Lewati</button>'}</div>
-      <h2 style="font-size:22px;margin:0">${esc(s.judul)}</h2><div style="line-height:1.55;font-size:15px">${esc(s.isi)}</div>
+  const PAD = 6, GAP = 12, TIP_H = 230;
+  function tourHtml(fase, i, rect, vw, vh) {
+    const list = STEPS[fase], s = list[i], n = list.length, akhir = i === n - 1;
+    const w = Math.min(vw - 32, 340);
+    let hole = '', pos;
+    if (rect) {
+      hole = `<div class="tour-hole" style="position:fixed;left:${rect.x - PAD}px;top:${rect.y - PAD}px;width:${rect.w + 2 * PAD}px;height:${rect.h + 2 * PAD}px;border-radius:16px;box-shadow:0 0 0 9999px rgba(0,0,0,.6);pointer-events:none;z-index:6"></div>`;
+      const left = Math.max(16, Math.min(rect.x + rect.w / 2 - w / 2, vw - 16 - w)), bawah = rect.y + rect.h + PAD + GAP;
+      pos = bawah + TIP_H <= vh ? `left:${left}px;top:${bawah}px` : `left:${left}px;bottom:${vh - (rect.y - PAD) + GAP}px`;
+    } else pos = `left:${(vw - w) / 2}px;top:50%;transform:translateY(-50%)`;
+    const dots = list.map((_, j) => `<i style="width:${j === i ? 18 : 6}px;height:6px;border-radius:3px;background:${j === i ? 'var(--accent,#3f716a)' : 'var(--handle,#ccc)'}"></i>`).join('');
+    return `<div class="tour-block" style="position:fixed;inset:0;z-index:5;${rect ? '' : 'background:rgba(0,0,0,.6)'}"></div>${hole}
+      <div class="tour-tip" style="${pos};width:${w}px;position:fixed;z-index:7;background:var(--surface,#fff);color:var(--ink,#222);border-radius:24px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 30px rgba(0,0,0,.3)" role="dialog" aria-label="Panduan pemakaian">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="small mono">${i + 1} / ${n}</span>${akhir ? '' : '<button class="btn out" data-tour="skip" style="width:auto;height:32px;padding:0 14px;font-size:13px">Lewati</button>'}</div>
+      <b style="font-size:19px">${esc(s.judul)}</b><div style="line-height:1.5;font-size:14px">${esc(s.isi)}</div>
       <div style="display:flex;gap:5px;justify-content:center;align-items:center">${dots}</div>
-      <div style="display:flex;gap:8px">${i > 0 ? '<button class="btn out" data-tour="prev" style="flex:1;height:48px">Kembali</button>' : ''}<button class="btn" data-tour="next" style="flex:2;height:48px">${akhir ? 'Mulai' : 'Lanjut'}</button></div></div></div>`;
+      <div style="display:flex;gap:8px">${i > 0 ? '<button class="btn out" data-tour="prev" style="flex:1;height:44px">Kembali</button>' : ''}<button class="btn" data-tour="next" style="flex:2;height:44px">${akhir ? 'Selesai' : 'Lanjut'}</button></div></div>`;
   }
   const api = { STEPS, perluTur, tandaiTur, tourHtml };
   if (typeof module !== 'undefined') module.exports = api;
@@ -2584,10 +2604,17 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   const navItems = () => [['home', 'Beranda', I.home], ['lembur', 'Lembur', I.clock], ['uang', 'Uang', I.wallet], ['cuti', 'Cuti', I.cal], ...(cfg && cfg.sheetId ? [['data', 'Data', I.grid]] : [])];
-  let tourI = -1, tourChecked = false;   // panduan pertama kali: -1 = tertutup
+  let tourI = -1, tourFase = '', tourSeen = {};   // panduan pertama kali: tourI -1 = tertutup
   const tourStore = () => { try { return localStorage; } catch (e) { return { getItem() { throw 0; } }; } };
+  function tourOverlay() {
+    const s = L.STEPS[tourFase][tourI], el = s.sel && document.querySelector(s.sel);
+    if (el) el.scrollIntoView({ block: 'center' });
+    const r = el && el.getBoundingClientRect();
+    return L.tourHtml(tourFase, tourI, r && r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null, window.innerWidth, window.innerHeight);
+  }
   function render() {
-    if (!tourChecked && (view === 'setup' || view === 'home')) { tourChecked = true; if (L.perluTur(tourStore())) tourI = 0; }
+    const fase = view === 'setup' && !cfg ? 'setup' : view === 'home' ? 'home' : '';
+    if (fase && tourI < 0 && !tourSeen[fase]) { tourSeen[fase] = true; if (L.perluTur(tourStore(), fase)) { tourFase = fase; tourI = 0; } }
     const keep = document.activeElement && document.activeElement.id;
     const sel = keep && document.activeElement.selectionStart;
     $('#app').className = view !== lastView ? 'enter' : ''; lastView = view;
@@ -2595,20 +2622,22 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const showNav = ['home', 'lembur', 'data', 'uang', 'cuti', 'riwayat', 'target'].includes(view), curNav = { riwayat: 'uang', target: 'uang' }[view] || view;
     $('#nav').hidden = !showNav;
     $('#nav').innerHTML = navItems().map(([k, n, ic]) => `<button data-go="${k}" ${curNav === k ? 'aria-current="page"' : ''}>${ic}${n}</button>`).join('');
-    $('#over').innerHTML = tourI >= 0 ? L.tourHtml(tourI) : fin.sheet && fin.tx ? finSheetHtml() : saved ? savedDialog() : pending ? confirmSheet() : rowSheet ? rowSheetHtml() : cal ? calSheet() : '';
+    $('#over').innerHTML = tourI >= 0 ? tourOverlay() : fin.sheet && fin.tx ? finSheetHtml() : saved ? savedDialog() : pending ? confirmSheet() : rowSheet ? rowSheetHtml() : cal ? calSheet() : '';
     if (keep) { const el = document.getElementById(keep); if (el) { el.focus(); try { el.setSelectionRange(sel, sel); } catch (e) {} } }
   }
 
+  window.addEventListener('resize', () => { if (tourI >= 0) render(); });
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-tema],[data-np],[data-login],[data-fa],[data-cu],[data-tour]');
     if (!t) return;
     const d = t.dataset;
     if (d.tour) {
-      const n = L.STEPS.length;
-      if (d.tour === 'open') tourI = 0;
+      const n = tourFase ? L.STEPS[tourFase].length : 0;
+      if (d.tour === 'open') { tourFase = 'home'; tourI = 0; view = 'home'; }
       else if (d.tour === 'prev') tourI = Math.max(0, tourI - 1);
       else if (d.tour === 'next' && tourI < n - 1) tourI++;
-      else { tourI = -1; L.tandaiTur(tourStore()); }   // lewati atau selesai
+      else if (d.tour === 'next') { tourI = -1; L.tandaiTur(tourStore(), tourFase); }   // selesai: fase ini saja
+      else { tourI = -1; L.tandaiTur(tourStore()); }   // lewati: semua fase
       return render();
     }
     if (d.tema) { if (d.tema === 'dekor') tema.dekor = !tema.dekor; else tema.mode = d.tema; L.simpanTema(tema); terapTema(); return render(); }
