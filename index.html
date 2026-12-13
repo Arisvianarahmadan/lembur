@@ -1472,19 +1472,19 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const KEY = 'lembur.tour';
   const STEPS = {
     setup: [
-      { judul: 'Selamat datang', isi: 'Aplikasi ini mencatat lembur langsung ke dokumen form dan slip SPL di Google Drive-mu. Kami tunjukkan dulu cara mengatur aplikasi. Lewati kapan saja.' },
-      { sel: '[data-set="mode-baru"]', judul: '1. Pilih dokumen', isi: 'Pilih Buat dokumen baru bila belum punya, atau Sudah punya dokumen untuk menempel tautan dokumenmu.' },
-      { sel: '[data-set^="tpl-"]', judul: '2. Pilih templat', isi: 'Pilih templat form yang dipakai kantormu, misalnya DGM atau Mitra Kerja.' },
-      { sel: '#s-nama', judul: '3. Isi profil', isi: 'Isi nama, posisi, lokasi branch, dan NIK. Data ini tercetak di form dan slip SPL. Cukup sekali.' },
-      { sel: '[data-set="save"]', judul: '4. Buat dokumen', isi: 'Ketuk tombol ini setelah profil terisi. Dokumen dibuat otomatis di Google Drive-mu.' },
+      { judul: 'Selamat datang', isi: 'Lembur dicatat langsung ke form dan slip SPL di Google Drive-mu. Yuk atur dulu aplikasinya.' },
+      { sel: '[data-set="mode-baru"]', judul: '1. Pilih dokumen', isi: 'Buat dokumen baru, atau tempel tautan dokumen yang sudah ada.' },
+      { sel: '[data-set^="tpl-"]', judul: '2. Pilih templat', isi: 'Pilih templat form kantormu, mis. DGM atau Mitra Kerja.' },
+      { sel: '#s-nama', judul: '3. Isi profil', isi: 'Nama, posisi, lokasi, dan NIK tercetak di form. Cukup sekali.' },
+      { sel: '[data-set="save"]', judul: '4. Buat dokumen', isi: 'Setelah profil terisi, dokumen dibuat otomatis di Drive-mu.' },
     ],
     home: [
-      { judul: 'Ini Dashboard', isi: 'Di sini kamu melihat ringkasan lembur periode berjalan. Ikuti sorotan berikut untuk mengenal tombol utamanya.' },
-      { sel: '[data-new]', judul: 'Tambah lembur', isi: 'Ketuk ini setiap selesai lembur: pilih tanggal shift, jadwal, jam selesai, lokasi, dan kegiatan. Form dan slip SPL terisi otomatis. Foto bukti bisa dilampirkan di sini.' },
-      { sel: '[data-go="lembur"]', judul: 'Rekap, foto, dan cetak', isi: 'Buka Lembur untuk melihat semua tanggal, mengubah atau menghapus, menambah foto bukti, dan Cetak PDF untuk diunduh atau dicetak.' },
-      { sel: '[data-go="uang"]', judul: 'Keuangan', isi: 'Catat pemasukan dan pengeluaran, lihat saldo, anggaran, dan perkiraan uang lembur.' },
-      { sel: '#nav', judul: 'Menu bawah', isi: 'Pindah antara Beranda, Lembur, Uang, dan Cuti dari sini.' },
-      { sel: '[data-go="setup"]', judul: 'Pengaturan', isi: 'Ubah profil, templat, dan tema di sini. Panduan ini bisa dibuka lagi dari Pengaturan.' },
+      { judul: 'Ini Dashboard', isi: 'Ringkasan lembur periode ini ada di sini. Kenali tombol utamanya.' },
+      { sel: '[data-new]', judul: 'Tambah lembur', isi: 'Catat tiap selesai lembur. Form dan slip SPL terisi otomatis, foto bukti bisa dilampirkan.' },
+      { sel: '[data-go="lembur"]', judul: 'Rekap, foto, dan cetak', isi: 'Lihat semua tanggal, ubah atau hapus, tambah foto, dan Cetak PDF.' },
+      { sel: '[data-go="uang"]', judul: 'Keuangan', isi: 'Saldo, pemasukan, pengeluaran, dan perkiraan uang lembur.' },
+      { sel: '#nav', judul: 'Menu bawah', isi: 'Pindah antar Beranda, Lembur, Uang, dan Cuti.' },
+      { sel: '[data-go="setup"]', judul: 'Pengaturan', isi: 'Ubah profil, templat, tema, dan buka panduan ini lagi.' },
     ],
   };
   const FASE = Object.keys(STEPS);
@@ -1492,23 +1492,26 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const perluTur = (st, f) => { try { return !st.getItem(k(f)); } catch (e) { return false; } };
   const tandaiTur = (st, f) => { try { (f ? [f] : FASE).forEach((x) => st.setItem(k(x), '1')); } catch (e) {} };
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const PAD = 6, GAP = 12, TIP_H = 230;
+  const PAD = 6, GAP = 12, TIP_H = 150;
+  const CSS = '<style>@keyframes tourpulse{0%,100%{box-shadow:0 0 0 9999px rgba(0,0,0,.62),0 0 0 2px var(--primary),0 0 0 4px rgba(94,225,192,.25)}50%{box-shadow:0 0 0 9999px rgba(0,0,0,.62),0 0 0 2px var(--primary),0 0 0 9px rgba(94,225,192,0)}}.tour-hole{animation:tourpulse 1.8s ease-in-out infinite}.tour-tip{animation:nmpop .3s cubic-bezier(.2,.8,.2,1) both}</style>';
   function tourHtml(fase, i, rect, vw, vh) {
     const list = STEPS[fase], s = list[i], n = list.length, akhir = i === n - 1;
-    const w = Math.min(vw - 32, 340);
-    let hole = '', pos;
+    const w = Math.min(vw - 32, 300);
+    let hole = '', pos, arrow = '';
     if (rect) {
-      hole = `<div class="tour-hole" style="position:fixed;left:${rect.x - PAD}px;top:${rect.y - PAD}px;width:${rect.w + 2 * PAD}px;height:${rect.h + 2 * PAD}px;border-radius:16px;box-shadow:0 0 0 9999px rgba(0,0,0,.6);pointer-events:none;z-index:6"></div>`;
-      const left = Math.max(16, Math.min(rect.x + rect.w / 2 - w / 2, vw - 16 - w)), bawah = rect.y + rect.h + PAD + GAP;
-      pos = bawah + TIP_H <= vh ? `left:${left}px;top:${bawah}px` : `left:${left}px;bottom:${vh - (rect.y - PAD) + GAP}px`;
+      hole = `<div class="tour-hole" style="position:fixed;left:${rect.x - PAD}px;top:${rect.y - PAD}px;width:${rect.w + 2 * PAD}px;height:${rect.h + 2 * PAD}px;border-radius:16px;pointer-events:none;z-index:6"></div>`;
+      const left = Math.max(16, Math.min(rect.x + rect.w / 2 - w / 2, vw - 16 - w)), bawah = rect.y + rect.h + PAD + GAP, bawahMuat = bawah + TIP_H <= vh;
+      pos = bawahMuat ? `left:${left}px;top:${bawah}px` : `left:${left}px;bottom:${vh - (rect.y - PAD) + GAP}px`;
+      const ax = Math.max(20, Math.min(rect.x + rect.w / 2 - left - 7, w - 34));
+      arrow = `<i style="position:absolute;${bawahMuat ? 'top:-6px' : 'bottom:-6px'};left:${ax}px;width:12px;height:12px;background:var(--surface);transform:rotate(45deg);border-${bawahMuat ? 'left' : 'right'}:1.5px solid var(--primary);border-${bawahMuat ? 'top' : 'bottom'}:1.5px solid var(--primary)"></i>`;
     } else pos = `left:${(vw - w) / 2}px;top:50%;transform:translateY(-50%)`;
-    const dots = list.map((_, j) => `<i style="width:${j === i ? 18 : 6}px;height:6px;border-radius:3px;background:${j === i ? 'var(--accent,#3f716a)' : 'var(--handle,#ccc)'}"></i>`).join('');
-    return `<div class="tour-block" style="position:fixed;inset:0;z-index:5;${rect ? '' : 'background:rgba(0,0,0,.6)'}"></div>${hole}
-      <div class="tour-tip" style="${pos};width:${w}px;position:fixed;z-index:7;background:var(--surface,#fff);color:var(--ink,#222);border-radius:24px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 30px rgba(0,0,0,.3)" role="dialog" aria-label="Panduan pemakaian">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span class="small mono">${i + 1} / ${n}</span>${akhir ? '' : '<button class="btn out" data-tour="skip" style="width:auto;height:32px;padding:0 14px;font-size:13px">Lewati</button>'}</div>
-      <b style="font-size:19px">${esc(s.judul)}</b><div style="line-height:1.5;font-size:14px">${esc(s.isi)}</div>
-      <div style="display:flex;gap:5px;justify-content:center;align-items:center">${dots}</div>
-      <div style="display:flex;gap:8px">${i > 0 ? '<button class="btn out" data-tour="prev" style="flex:1;height:44px">Kembali</button>' : ''}<button class="btn" data-tour="next" style="flex:2;height:44px">${akhir ? 'Selesai' : 'Lanjut'}</button></div></div>`;
+    const dots = list.map((_, j) => `<i style="width:${j === i ? 14 : 5}px;height:5px;border-radius:3px;background:${j === i ? 'var(--primary)' : 'var(--handle)'}"></i>`).join('');
+    const btn = 'height:34px;border-radius:14px;font-size:13px;padding:0 14px;width:auto';
+    return `${CSS}<div class="tour-block" style="position:fixed;inset:0;z-index:5;${rect ? '' : 'background:rgba(0,0,0,.62)'}"></div>${hole}
+      <div class="tour-tip" style="${pos};width:${w}px;position:fixed;z-index:7;background:var(--surface);color:var(--text);border:1.5px solid var(--primary);border-radius:20px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)" role="dialog" aria-label="Panduan pemakaian">${arrow}
+      <div style="display:flex;align-items:center;gap:8px"><span style="flex:none;min-width:24px;height:24px;border-radius:12px;background:var(--primary);color:var(--on-primary);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center">${i + 1}</span><b style="flex:1;font-size:15px;line-height:1.2;color:var(--text)">${esc(s.judul.replace(/^\d+\.\s*/, ''))}</b>${akhir ? '' : '<button data-tour="skip" style="border:0;background:none;color:var(--muted);font-size:12px;font-weight:700;padding:6px 2px;cursor:pointer">Lewati</button>'}</div>
+      <div style="line-height:1.45;font-size:12.5px;color:var(--muted)">${esc(s.isi)}</div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="flex:1;display:flex;gap:4px;align-items:center"><span class="small mono" style="font-size:11px;margin-right:4px">${i + 1} / ${n}</span>${dots}</div>${i > 0 ? `<button class="btn out" data-tour="prev" style="${btn}">Kembali</button>` : ''}<button class="btn" data-tour="next" style="${btn}">${akhir ? 'Selesai' : 'Lanjut'}</button></div></div>`;
   }
   const api = { STEPS, perluTur, tandaiTur, tourHtml };
   if (typeof module !== 'undefined') module.exports = api;
