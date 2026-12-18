@@ -85,6 +85,7 @@ td{padding:14px 8px;vertical-align:top;font-weight:600;border-top:1px solid var(
 tbody tr{cursor:pointer}tbody tr:hover{background:var(--bg)}
 td.d{font-weight:800}td.j{font-weight:700;white-space:nowrap}td.k{color:var(--muted);overflow-wrap:anywhere}
 .rowbtn{all:unset;cursor:pointer;font-weight:800}
+.rpgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rpcell{position:relative;padding-right:24px!important;border:0;font:inherit;color:var(--text);background:var(--bg);border-radius:16px;padding:12px;text-align:left;font-weight:700;font-size:14px;cursor:pointer;min-height:48px;display:flex;flex-direction:column;gap:2px}.rpcell.on{background:var(--primary);color:var(--on-primary,#fff)}.rpcell i{position:absolute;right:10px;top:10px;width:8px;height:8px;border-radius:50%;background:var(--dot)}.rpcell em{font-style:normal;font-size:11px;font-weight:600;opacity:.75}
 .period{display:flex;align-items:center;gap:10px}.period .mid{flex:1;background:var(--green);border-radius:20px;padding:8px 12px;text-align:center}
 .period .mid .a{font-size:12px;font-weight:700;color:var(--on-green)}.period .mid .b{font-size:17px;font-weight:800}
 .paper{background:var(--soft);border-radius:28px;padding:18px;display:flex;flex-direction:column;align-items:center;gap:12px}
@@ -678,6 +679,25 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const hariOf = (s) => D.parseDocDate(s.fields.hari.text.replace(/^[^:]*:\s*/, ''));
   const findSlip = (state, date) => state.slips.find((s) => s.filled && hariOf(s) && L.fmtDate(hariOf(s)) === L.fmtDate(date)) || null;
 
+  // isi slip urut tanggal: slip ke-i berisi tanggal ke-i terkecil. Dipakai simpan dan hapus, jadi slip selalu rapat dari atas.
+  const ketOf = (s) => s.fields.keperluan.text.slice(s.fields.keperluan.from);
+  function slipEntries(state, date, ket, remove) {
+    const key = L.fmtDate(date);
+    const e = state.slips.filter((s) => s.filled && hariOf(s) && L.fmtDate(hariOf(s)) !== key).map((s) => ({ date: hariOf(s), ket: ketOf(s) }));
+    if (!remove) e.push({ date, ket });
+    return e.sort((a, b) => a.date - b.date);
+  }
+  function slipRequests(state, entries, jabatan) {   // tulis tiap slip dari indeks tertinggi ke terendah; slip sisa dikosongkan
+    const out = [];
+    for (let i = state.slips.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      out.push(...D.buildSlipRequests(state.slips[i], e
+        ? { jabatan: jabatan || JABATAN, hari: L.fmtDate(e.date), keperluan: e.ket, tanggalPanjang: `${e.date.getDate()} ${BULAN_PANJANG[e.date.getMonth()]} ${e.date.getFullYear()}` }
+        : { hari: '', keperluan: '', tanggalPanjang: '' }));
+    }
+    return out;
+  }
+
   // validasi + rencana simpan, tanpa menulis apa pun
   function prepareSave(state, inp) {
     const err = (error) => ({ ok: false, error });
@@ -695,9 +715,11 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       return err(`Tanggal ${L.fmtDate(date)} di luar periode dokumen${p ? ' (' + L.fmtDate(p.start) + ' s/d ' + L.fmtDate(p.end) + ')' : ''}`);
     }
     // timpa/edit hari yang sama memakai ulang slipnya; kalau tidak, ambil slip kosong pertama
-    const slip = (row.filled && findSlip(state, date)) || D.pickSlip(state.slips);
+    const entries = slipEntries(state, date, inp.ket.trim()), at = entries.findIndex((e) => L.fmtDate(e.date) === L.fmtDate(date));
+    const orphan = state.slips.filter((s) => s.filled && !hariOf(s)).length;   // slip terisi tanpa tanggal terbaca: tetap dihitung terpakai
+    const slip = entries.length + orphan > state.slips.length ? null : state.slips[at] || null;   // slip yang kini berisi tanggal ini (urut tanggal)
     return {
-      ok: true, row, slip, needsConfirm: row.filled, noSlip: !slip, overnight: v.overnight,
+      ok: true, row, slip, entries, needsConfirm: row.filled, noSlip: !slip, overnight: v.overnight,
       values: { lokasi: inp.lokasi.trim(), jadwal: inp.shift, mulai, selesai: inp.selesai, ket: inp.ket.trim() },
     };
   }
@@ -706,14 +728,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   async function commitSave(call, docId, state, plan, date, jabatan) {
     if (!plan.ok) throw new Error(plan.error);
     const reqs = [];
-    if (plan.slip) {
-      reqs.push(...D.buildSlipRequests(plan.slip, {
-        jabatan: jabatan || JABATAN,
-        hari: L.fmtDate(date),
-        keperluan: plan.values.ket,
-        tanggalPanjang: `${date.getDate()} ${BULAN_PANJANG[date.getMonth()]} ${date.getFullYear()}`,
-      }));
-    }
+    if (plan.slip) reqs.push(...slipRequests(state, plan.entries, jabatan));
     reqs.push(...D.buildWriteRequests(plan.row, plan.values));
     if (!reqs.length) return { written: 0 };
     const args = { documentId: docId, requests: reqs };
@@ -729,7 +744,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     if (!row || !row.filled) throw new Error('Tidak ada lembur pada tanggal itu');
     const slip = findSlip(state, date);
     const reqs = [];
-    if (slip) reqs.push(...D.buildSlipRequests(slip, { hari: '', keperluan: '', tanggalPanjang: '' }));
+    if (slip) reqs.push(...slipRequests(state, slipEntries(state, date, '', true)));
     reqs.push(...D.buildWriteRequests(row, { lokasi: '', jadwal: '', mulai: '', selesai: '', ket: '' }));
     const args = { documentId: docId, requests: reqs };
     if (state.revisionId) args.writeControl = { requiredRevisionId: state.revisionId };
@@ -768,6 +783,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const paraText = (p) => (p.paragraph ? p.paragraph.elements.map((e) => (e.textRun ? e.textRun.content : '')).join('') : '');
   const hasPB = (e) => !!e.paragraph && e.paragraph.elements.some((x) => x.pageBreak);
   const hasImg = (c) => c.content.some((p) => p.paragraph && p.paragraph.elements.some((x) => x.inlineObjectElement));
+  const oidOf = (c) => { for (const p of c.content) for (const x of (p.paragraph ? p.paragraph.elements : [])) if (x.inlineObjectElement) return x.inlineObjectElement.inlineObjectId; return null; };
   const isPhotoTable = (e) => e.table && e.table.rows === 3 && e.table.columns === 3;
   const keyOf = (s) => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s || ''); if (!m) return null; const d = D.parseDocDate(m[0]); return d ? L.fmtDate(d) : null; };
 
@@ -778,7 +794,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       cells: e.table.tableRows.flatMap((row, r) => row.tableCells.map((c, ci) => {
         const text = c.content.map(paraText).join('').replace(/\n/g, ' ').trim(), image = hasImg(c), key = keyOf(text);
         if (image && key) dates.add(key);
-        return { r, c: ci, start: c.content[0].startIndex, end: c.content[c.content.length - 1].endIndex, text, hasImage: image, key };
+        return { r, c: ci, start: c.content[0].startIndex, end: c.content[c.content.length - 1].endIndex, text, hasImage: image, key, oid: image ? oidOf(c) : null };
       })),
     }));
     return { tables, dates };
@@ -788,6 +804,36 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const key = L.fmtDate(date), cells = parsePhotos(body).tables.flatMap((t) => t.cells);
     const same = cells.find((c) => c.hasImage && c.key === key); if (same) return { kind: 'replace', cell: same };
     const free = cells.find((c) => !c.hasImage && !c.text); return free ? { kind: 'fill', cell: free } : { kind: 'page' };
+  }
+
+  // urut tanggal: foto baru ditaruh sesudah foto bertanggal lebih awal dan sebelum yang lebih akhir. Bila tak ada sel kosong di antaranya,
+  // foto-foto sesudahnya digeser satu sel ke bawah sampai sel kosong pertama (hanya geser ke bawah, supaya satu batch dengan indeks turun cukup).
+  // shortcut: foto lama yang urutannya sudah salah tidak dibenahi, hanya foto baru yang ditaruh benar; benahi bila diminta.
+  function planOrder(cells, date) {
+    const key = L.fmtDate(date), same = cells.find((c) => c.hasImage && c.key === key);
+    if (same) return { kind: 'replace', cell: same };
+    const when = (c) => { const d = c.key && L.parseDate(c.key); return d ? d.getTime() : null; }, t = date.getTime(), free = (c) => !c.hasImage && !c.text;
+    let a = -1; cells.forEach((c, i) => { const w = c.hasImage && when(c); if (w !== null && w !== false && w < t) a = i; });
+    const b = cells.findIndex((c, i) => i > a && c.hasImage);
+    const gap = cells.findIndex((c, i) => i > a && (b < 0 || i < b) && free(c));
+    if (gap >= 0) return { kind: 'sorted', at: gap, shifts: [] };
+    if (b < 0) return { kind: 'page' };
+    const q = cells.findIndex((c, i) => i > b && free(c));
+    if (q < 0 || cells.slice(b, q).some((c) => !c.hasImage)) return { kind: 'page' };
+    const shifts = []; for (let i = q - 1; i >= b; i--) shifts.push({ from: i, to: i + 1 });
+    return { kind: 'sorted', at: b, shifts };
+  }
+  // permintaan satu batch untuk planOrder: sel tujuan paling bawah dulu, sumber dibaca dari contentUri; null bila foto sumber tak terbaca
+  function buildSortedRequests(cells, plan, date, uri, size, inlineObjects) {
+    const out = [];
+    for (const m of plan.shifts) {
+      const src = cells[m.from], o = ((inlineObjects || {})[src.oid] || {}).inlineObjectProperties, e = o && o.embeddedObject;
+      const u = e && e.imageProperties && e.imageProperties.contentUri, sz = e && e.size;
+      if (!u || !sz || !sz.width || !sz.height) return null;
+      out.push(...buildFillRequests(cells[m.to], L.parseDate(src.key), u, { w: sz.width.magnitude, h: sz.height.magnitude }, cells[m.to].hasImage));
+    }
+    out.push(...buildFillRequests(cells[plan.at], date, uri, size, cells[plan.at].hasImage));
+    return out;
   }
 
   // isi satu sel: foto disisipkan dulu, lalu keterangan tanggal di depannya (jadi dua paragraf), lalu gaya rata tengah
@@ -896,18 +942,25 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     if (lama.length) { await upd(call, docId, s, lama); s = await S.loadPeriod(call, docId); }   // tabel foto lama ikut bergaya putih
     const besar = perbesarRequests(s.body, s.inlineObjects);   // best-effort: gagal tidak boleh menggagalkan tambah foto
     if (besar.length) { try { await upd(call, docId, s, besar); } catch (e) { /* foto lama tetap ukuran semula */ } s = await S.loadPeriod(call, docId); }
-    let plan = planAdd(s.body, date);
+    const flat = (x) => parsePhotos(x.body).tables.flatMap((t) => t.cells);
+    let plan = planOrder(flat(s), date);
     if (plan.kind === 'page') {
       await upd(call, docId, s, buildPageRequests(s.body));
       s = await S.loadPeriod(call, docId); await upd(call, docId, s, buildTableRequests(s.body));
       s = await S.loadPeriod(call, docId); const t = findNewTable(s.body);
       if (!t) throw new Error('Tabel foto baru tidak ditemukan setelah dibuat. Periksa dokumen sebelum mencoba lagi.');
       await upd(call, docId, s, buildTableFormat(t));
-      s = await S.loadPeriod(call, docId); plan = planAdd(s.body, date);
-      if (plan.kind !== 'fill') throw new Error('Sel foto kosong tidak ditemukan');
+      s = await S.loadPeriod(call, docId); plan = planOrder(flat(s), date);
+      if (plan.kind === 'page') throw new Error('Sel foto kosong tidak ditemukan');
     }
-    await upd(call, docId, s, buildFillRequests(plan.cell, date, uri, size, plan.kind === 'replace'));
-    return S.loadPeriod(call, docId);
+    if (plan.kind === 'replace') { await upd(call, docId, s, buildFillRequests(plan.cell, date, uri, size, true)); return S.loadPeriod(call, docId); }
+    // urut tanggal dalam satu batch (atomik: gagal = dokumen tidak berubah). Bila foto lama tak bisa dipindah, jatuh ke sel kosong pertama.
+    const reqs = buildSortedRequests(flat(s), plan, date, uri, size, s.inlineObjects);
+    if (reqs) { try { await upd(call, docId, s, reqs); return S.loadPeriod(call, docId); } catch (e) { if (!plan.shifts.length) throw e; } }
+    const free = planAdd(s.body, date);
+    if (free.kind !== 'fill') throw new Error('Sel foto kosong tidak ditemukan');
+    await upd(call, docId, s, buildFillRequests(free.cell, date, uri, size, false));
+    const hasil = await S.loadPeriod(call, docId); hasil.fotoTidakUrut = true; return hasil;
   }
   async function removePhoto(call, docId, date) {
     const S = globalThis.Lembur || require('./store.js'), s = await S.loadPeriod(call, docId), key = L.fmtDate(date);
@@ -916,7 +969,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     await upd(call, docId, s, buildClearRequests(cell)); return S.loadPeriod(call, docId);
   }
 
-  const api = { parsePhotos, planAdd, buildFillRequests, buildClearRequests, buildPageRequests, buildTableRequests, findNewTable, buildTableFormat, formatOldRequests, perbesarRequests, rapikanFoto, keepIndex, fitSize, addPhoto, removePhoto };
+  const api = { parsePhotos, planAdd, planOrder, buildSortedRequests, buildFillRequests, buildClearRequests, buildPageRequests, buildTableRequests, findNewTable, buildTableFormat, formatOldRequests, perbesarRequests, rapikanFoto, keepIndex, fitSize, addPhoto, removePhoto };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
@@ -1053,9 +1106,34 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
   const idOf = (r) => { const x = typeof r === 'string' ? JSON.parse(r) : r; return x.id || (x.content && x.content.id); };
 
+  // opsi templat: TTD User (sel tengah tanda tangan), Total hari kerja, Ketidakhadiran. Bawaan Mitra sudah ber-"User"; DGM/Sigma tidak.
+  const defaultOpsi = (tplId) => ({ user: tplId === 'mitra', total: false, absen: false });
+  const FONT9 = { fontSize: { magnitude: 9, unit: 'PT' }, weightedFontFamily: { fontFamily: 'Arial', weight: 400 } };
+  function buildOptionRequests(body, o) {
+    o = o || {};
+    const txt = (c) => c.content.map((p) => (p.paragraph ? p.paragraph.elements.map((e) => (e.textRun ? e.textRun.content : '')).join('') : '')).join('').trim();
+    const sig = body.find((e) => e.table && e.table.rows === 1 && e.table.columns === 3 && /Karyawan/.test(txt(e.table.tableRows[0].tableCells[0])));
+    if (!sig) return [];
+    const out = [], mid = sig.table.tableRows[0].tableCells[1], has = !!txt(mid), s0 = mid.content[0].startIndex;
+    if (o.user && !has) {
+      const t = 'User,\n\n\n\n\n(              )\n        Tanggal: ', last = t.lastIndexOf('\n') + 1;
+      out.push({ insertText: { location: { index: s0 }, text: t } },
+        { updateTextStyle: { range: { startIndex: s0, endIndex: s0 + t.length }, textStyle: FONT9, fields: 'fontSize,weightedFontFamily' } },
+        { updateParagraphStyle: { range: { startIndex: s0, endIndex: s0 + last }, paragraphStyle: { alignment: 'CENTER' }, fields: 'alignment' } },
+        { updateParagraphStyle: { range: { startIndex: s0 + last, endIndex: s0 + t.length }, paragraphStyle: { alignment: 'START' }, fields: 'alignment' } });
+    } else if (!o.user && has) out.push({ deleteContentRange: { range: { startIndex: s0, endIndex: mid.endIndex - 1 } } });
+    if (o.total || o.absen) {
+      const t = (o.total ? 'Total hari kerja : ______ Hari\n' : '') + (o.absen ? 'Ketidakhadiran : Sakit ______ Hari    Cuti ______ Hari    Alpa ______ Hari\n' : ''), at = sig.startIndex - 1;
+      out.push({ insertText: { location: { index: at }, text: t } },
+        { updateTextStyle: { range: { startIndex: at, endIndex: at + t.length }, textStyle: FONT9, fields: 'fontSize,weightedFontFamily' } },
+        { updateParagraphStyle: { range: { startIndex: at, endIndex: at + t.length }, paragraphStyle: { alignment: 'START' }, fields: 'alignment' } });
+    }
+    return out;   // blok sel tengah (indeks lebih tinggi) lebih dulu, lalu baris di atas tabel
+  }
+
   // buat dokumen baru dari templat; bila gagal di tengah, salinan dibuang agar Drive tidak berantakan
-  async function createDoc(call, p, start, templateId = TEMPLATE_ID, tplId) {
-    const copy = await call('Google_Drive', 'copy_file', { fileId: templateId, title: `OT - ${p.nama.trim()} (${L.fmtDate(start)})` });
+  async function createDoc(call, p, start, templateId = TEMPLATE_ID, tplId, folderId, opsi) {
+    const copy = await call('Google_Drive', 'copy_file', { fileId: templateId, title: `OT - ${p.nama.trim()} (${L.fmtDate(start)})`, ...(folderId ? { parent: folderId } : {}) });
     const id = idOf(copy);
     if (!id) throw new Error('Salinan templat gagal dibuat. Pastikan templat bisa dibuka oleh akun Google kamu.');
     try {
@@ -1070,6 +1148,10 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       if (s.revisionId) a2.writeControl = { requiredRevisionId: s.revisionId };
       await call('Google_Docs', 'update_doc', a2);
       s = await S.loadPeriod(call, id);
+      if (opsi || tplId === 'mitra') {   // tahap 3: opsi templat; Mitra tanpa opsi tetap memakai bawaannya
+        const r3 = buildOptionRequests(s.body, opsi || defaultOpsi(tplId));
+        if (r3.length) { const a3 = { documentId: id, requests: r3 }; if (s.revisionId) a3.writeControl = { requiredRevisionId: s.revisionId }; await call('Google_Docs', 'update_doc', a3); s = await S.loadPeriod(call, id); }
+      }
       if (!s.period || L.fmtDate(s.period.start) !== L.fmtDate(start) || s.rows.length !== periodDates(start).length || !s.slips.length) throw new Error('Dokumen baru gagal diperiksa: struktur tidak sesuai.');
       if (JSON.stringify(s.body).includes('{{')) throw new Error('Dokumen baru masih berisi penanda yang belum terisi.');
       return { id, state: s };
@@ -1097,7 +1179,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     return Object.keys(nw).filter((k) => old[k] && nw[k] && old[k] !== nw[k]).map((k) => rep(old[k], nw[k]));
   }
 
-  const api = { TEMPLATE_ID, TEMPLATES, templateDoc, cutiTemplate, applyLogo, periodDates, profilePairs, buildStage1, buildStage2, createDoc, readProfile, buildApplyProfile };
+  const api = { TEMPLATE_ID, TEMPLATES, templateDoc, cutiTemplate, applyLogo, periodDates, profilePairs, buildStage1, buildStage2, buildOptionRequests, defaultOpsi, createDoc, readProfile, buildApplyProfile };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
@@ -1533,6 +1615,48 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
 
+(function () {
+  const L = globalThis.Lembur || require('./logic.js');
+  const pad = (n) => String(n).padStart(2, '0');
+  const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const periodFor = (d) => L.periodOf(d);
+  // geser n periode: tgl 16 bulan +n (periodOf menghitung akhir dan label)
+  const shiftPeriod = (p, n) => L.periodOf(new Date(p.start.getFullYear(), p.start.getMonth() + n, 16));
+  // periode "milik" tahun tempat tanggal 15 akhirnya jatuh
+  const yearOf = (p) => p.end.getFullYear();
+  const periodsOfYear = (y) => Array.from({ length: 12 }, (_, i) => L.periodOf(new Date(y - 1, 11 + i, 16)));
+  // nama dokumen buatan aplikasi: "OT - <nama> (16/11/2026)"
+  function startFromName(name) {
+    const m = /\((\d{2}\/\d{2}\/\d{4})\)\s*$/.exec(name || '');
+    const d = m && L.parseDate(m[1]);
+    return d && d.getDate() === 16 ? d : null;
+  }
+  const driveQuery = (nama) => `name contains 'OT - ${String(nama).replace(/\\/g, '\\\\').replace(/'/g, "\\'")} (' and mimeType='application/vnd.google-apps.document' and trashed=false`;
+  // gabungkan hasil pencarian Drive ke daftar periode→dokumen; yang sudah tercatat tidak ditimpa, yang terbaru menang
+  function mergeRegistry(reg, files, nama) {
+    const out = { ...(reg || {}) }, best = {}, pre = `OT - ${String(nama).trim()} (`.toLowerCase();
+    for (const f of files || []) {
+      if (!(f.name || '').toLowerCase().startsWith(pre)) continue;
+      const s = startFromName(f.name); if (!s) continue;
+      const k = keyOf(s);
+      if (!best[k] || f.modifiedTime > best[k].modifiedTime) best[k] = f;
+    }
+    for (const k of Object.keys(best)) if (!out[k]) out[k] = best[k].id;
+    return out;
+  }
+  const FOLDER = 'Lembur', DOC = "mimeType='application/vnd.google-apps.document' and trashed=false";
+  const esc = (x) => String(x).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const folderQuery = () => `name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false and 'me' in owners`;
+  const inFolderQuery = (id) => `'${esc(id)}' in parents and ${DOC}`;
+  const docsQuery = () => DOC;
+  const pickList = (files, reg) => { const ids = new Set(Object.values(reg || {})); return (files || []).map((f) => ({ id: f.id, name: f.name, done: ids.has(f.id) })); };
+  // periode dokumen yang dipilih manual, dibaca dari isinya; hanya sah bila mulai tgl 16 dan ada baris tanggal
+  const keyFromState = (s) => (s && s.period && s.period.start.getDate() === 16 && s.rows && s.rows.length ? keyOf(s.period.start) : null);
+  const api = { FOLDER, folderQuery, inFolderQuery, docsQuery, pickList, keyFromState, keyOf, periodFor, shiftPeriod, yearOf, periodsOfYear, startFromName, driveQuery, mergeRegistry };
+  if (typeof module !== 'undefined') module.exports = api;
+  globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
+})();
+
 // Lapisan web mandiri: login Google (GIS) + REST API Google, dengan antarmuka mirip konektor
 // supaya sisa aplikasi tidak perlu tahu bedanya. Hanya ikut dibangun untuk versi situs (bukan artefak Claude).
 (function () {
@@ -1581,13 +1705,19 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const tools = {
     read_doc: async (a) => (await api(`${DOCS}${E(a.documentId)}?includeTabsContent=true`)).json(),
     update_doc: async (a) => (await api(`${DOCS}${E(a.documentId)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: a.requests, ...(a.writeControl ? { writeControl: a.writeControl } : {}) }) })).json(),
-    copy_file: async (a) => (await api(`${DRIVE}${E(a.fileId)}/copy?supportsAllDrives=true`, { method: 'POST', body: JSON.stringify({ name: a.title }) })).json(),
+    copy_file: async (a) => (await api(`${DRIVE}${E(a.fileId)}/copy?supportsAllDrives=true`, { method: 'POST', body: JSON.stringify({ name: a.title, ...(a.parent ? { parents: [a.parent] } : {}) }) })).json(),
+    create_folder: async (a) => (await api(DRIVE.slice(0, -1) + '?supportsAllDrives=true', { method: 'POST', body: JSON.stringify({ name: a.name, mimeType: 'application/vnd.google-apps.folder' }) })).json(),
+    move_file: async (a) => {
+      const old = ((await (await api(`${DRIVE}${E(a.fileId)}?fields=parents&supportsAllDrives=true`)).json()).parents || []).filter((x) => x !== a.parent);
+      return (await api(`${DRIVE}${E(a.fileId)}?addParents=${E(a.parent)}${old.length ? '&removeParents=' + E(old.join(',')) : ''}&supportsAllDrives=true`, { method: 'PATCH', body: '{}' })).json();
+    },
     trash_file: async (a) => (await api(`${DRIVE}${E(a.fileId)}?supportsAllDrives=true`, { method: 'PATCH', body: JSON.stringify({ trashed: true }) })).json(),
     download_file_content: async (a) => {
       const u = new Uint8Array(await (await api(`${DRIVE}${E(a.fileId)}/export?mimeType=${E(a.exportMimeType)}`)).arrayBuffer());
       let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
       return { content: btoa(s) };
     },
+    search_files: async (a) => (await api(`https://www.googleapis.com/drive/v3/files?pageSize=100&orderBy=modifiedTime%20desc&fields=${E('files(id,name,modifiedTime)')}&q=${E(a.query)}`)).json(),
     get_spreadsheet: async (a) => (await api(`https://sheets.googleapis.com/v4/spreadsheets/${E(a.spreadsheetId)}?fields=${E((a.fields || []).join(','))}`)).json(),
     get_values: async (a) => (await api(`https://sheets.googleapis.com/v4/spreadsheets/${E(a.spreadsheetId)}/values/${E(a.range)}`)).json(),
     // penulisan Sheet (keuangan); nama dan argumen meniru konektor Google Sheets/Drive supaya kode aplikasi sama di semua versi
@@ -1632,7 +1762,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const idOf = (s) => { s = (s || '').trim(); const m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(s); return m ? m[1] : /^[A-Za-z0-9_-]{20,}$/.test(s) ? s : ''; };
   function applyCfg(c) { cfg = c; if ((c.cutiId || '') !== cuId0) { cuId0 = c.cutiId || ''; cu.rows = null; cu.f = null; } fin.id = c.finId || ''; DOC_ID = c.docId; JAB = (c.profile && c.profile.posisi) || c.jabatan || ''; /* jabatan di slip SPL = posisi */ L.setSheetId(c.sheetId || ''); }
   const PF = ['nama', 'posisi', 'lokasi', 'nik', 'atasan'];
-  const blankSetup = (o) => ({ mode: 'baru', template: 'dgm', pick: false, doc: '', nama: '', posisi: '', lokasi: '', nik: '', atasan: '', sheet: '', finlink: '', err: null, busy: false, msg: null, ...o });
+  const blankSetup = (o) => ({ mode: 'baru', template: 'dgm', pick: false, doc: '', nama: '', posisi: '', lokasi: '', nik: '', atasan: '', sheet: '', finlink: '', err: null, busy: false, msg: null, opsi: {}, ...o });
   const finUrl = () => (cfg && cfg.finId ? 'https://docs.google.com/spreadsheets/d/' + cfg.finId + '/edit' : '');
   let setup = blankSetup();
   const profOf = (s) => Object.fromEntries(PF.map((k) => [k, (s[k] || '').trim()]));
@@ -1711,11 +1841,11 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const sy = p.start.getFullYear() !== p.end.getFullYear() ? ' ' + p.start.getFullYear() : '';
     return `${short(p.start)}${sy} – ${short(p.end)} ${p.end.getFullYear()}`;
   };
-  const filledRows = () => st.rows.filter((r) => r.filled);
-  const totals = () => {
+  const filledRows = (S = st) => S.rows.filter((r) => r.filled);
+  const totals = (S = st) => {
     let min = 0;
-    for (const r of filledRows()) if (L.validateEnd(r.mulai, r.selesai).ok) min += L.durationMin(r.mulai, r.selesai);
-    return { n: filledRows().length, text: L.fmtDuration(min) };
+    for (const r of filledRows(S)) if (L.validateEnd(r.mulai, r.selesai).ok) min += L.durationMin(r.mulai, r.selesai);
+    return { n: filledRows(S).length, text: L.fmtDuration(min) };
   };
   const dateLabel = (d) => `${HARI[d.getDay()]}, ${d.getDate()} ${BLN[d.getMonth()]} ${d.getFullYear()}`;
   const inPeriod = (d) => st.period && d >= day0(st.period.start) && d <= day0(st.period.end);
@@ -1755,20 +1885,127 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   /* ---------- Rekap ---------- */
+  /* ---------- Riwayat periode (pilih periode di Rekap) ---------- */
+  let rv = null;   // { p: periode dipilih, doc: id dokumen/'' , s: data dokumen lama, busy, err, open, year, scanned }
+  const rvKey = () => L.keyOf(rv.p.start);
+  const rvDocFor = (p) => { const k = L.keyOf(p.start); return st && st.period && L.keyOf(st.period.start) === k ? DOC_ID : (cfg && cfg.periods && cfg.periods[k]) || ''; };
+  function catatPeriode() {   // dokumen aktif selalu tercatat sebagai dokumen periodenya
+    if (!cfg || !st || !st.period || !DOC_ID) return;
+    const k = L.keyOf(st.period.start);
+    if ((cfg.periods || {})[k] !== DOC_ID) { cfg = { ...cfg, periods: { ...(cfg.periods || {}), [k]: DOC_ID } }; writeCfg(cfg); }
+  }
+  async function pilihPeriode(p) {
+    catatPeriode();
+    rv = { ...(rv || {}), p, doc: rvDocFor(p), s: null, busy: false, err: null, open: false, pick: null };
+    if (rv.doc && rv.doc !== DOC_ID) {
+      rv.busy = true; render(); const mine = rv;
+      try { const x = await L.loadPeriod(call, mine.doc); if (rv === mine) rv.s = x; }
+      catch (e) { if (rv === mine) rv.err = errText(e); }
+      if (rv === mine) { rv.busy = false; render(); }
+      return;
+    }
+    render();
+  }
+  async function pastikanFolder() {   // folder "Lembur" di Drive; dicari tiap kali (aman bila terhapus), dibuat bila belum ada. Opsional: gagal = dokumen tetap dibuat
+    try {
+      const r = await call('Google_Drive', 'search_files', { query: L.folderQuery() });
+      const f = r && r.files && r.files[0];
+      return f ? f.id : (await call('Google_Drive', 'create_folder', { name: L.FOLDER })).id || '';
+    } catch (e) { return ''; }
+  }
+  async function rapikanFolder() {   // pindahkan dokumen periode yang tercatat ke folder Lembur (hanya saat tombol ditekan)
+    const ids = [...new Set(Object.values((cfg && cfg.periods) || {}))];
+    if (!ids.length) return toast('Belum ada dokumen yang tercatat');
+    rv.busy2 = true; render();
+    let n = 0;
+    try { const fo = await pastikanFolder(); if (!fo) throw new Error('Folder Lembur tidak bisa dibuat atau dibuka.'); for (const id of ids) { await call('Google_Drive', 'move_file', { fileId: id, parent: fo }); n++; } toast(`${n} dokumen sudah di folder Lembur`); }
+    catch (e) { toast(`Berhenti setelah ${n} dokumen: ${errText(e)}`); }
+    rv.busy2 = false; render();
+  }
+  async function bukaDaftarDrive() {
+    rv.pick = { list: null, busy: true, err: null }; render(); const mine = rv.pick;
+    try { const r = await call('Google_Drive', 'search_files', { query: L.docsQuery() }); mine.list = (r && r.files) || []; }
+    catch (e) { mine.err = errText(e); }
+    mine.busy = false; render();
+  }
+  async function pakaiDokumen(id) {   // dokumen pilihan manual: periodenya dibaca dari isinya
+    try {
+      const x = await L.loadPeriod(call, id), k = L.keyFromState(x);
+      if (!k) return toast('Itu bukan dokumen lembur dari aplikasi ini');
+      cfg = { ...cfg, periods: { ...(cfg.periods || {}), [k]: id } }; writeCfg(cfg);
+      const [y, m] = k.split('-'); rv.pick = null; return pilihPeriode(L.periodOf(new Date(+y, +m - 1, 16)));
+    } catch (e) { toast(errText(e)); }
+  }
+  async function cariDokumenLama() {   // sekali per sesi: cari dokumen periode lama buatan aplikasi di Drive
+    if (rv.scanned || !cfg || !cfg.profile || !cfg.profile.nama) return;
+    rv.scanned = true;
+    try {
+      const r = await call('Google_Drive', 'search_files', { query: L.driveQuery(cfg.profile.nama.trim()) });
+      let files = (r && r.files) || [];
+      try { const fo = await call('Google_Drive', 'search_files', { query: L.folderQuery() }); if (fo && fo.files && fo.files[0]) files = files.concat(((await call('Google_Drive', 'search_files', { query: L.inFolderQuery(fo.files[0].id) })) || {}).files || []); } catch (e) { /* folder belum ada: lewati */ }
+      const per = L.mergeRegistry(cfg.periods, files, cfg.profile.nama);
+      if (JSON.stringify(per) !== JSON.stringify(cfg.periods || {})) { cfg = { ...cfg, periods: per }; writeCfg(cfg); render(); }
+    } catch (e) { /* pencarian opsional: daftar tetap memakai yang sudah tercatat */ }
+  }
+  function rpSheet() {
+    const now = L.periodFor(new Date()), cur = L.keyOf(now.start), sel = rvKey(), has = (p) => !!rvDocFor(p);
+    const cells = L.periodsOfYear(rv.year).map((p) => {
+      const k = L.keyOf(p.start), on = k === sel, ada = has(p);
+      return `<button class="rpcell${on ? ' on' : ''}" data-rp="pick" data-rk="${k}" aria-pressed="${on}" aria-label="${esc(shortRange(p))}${ada ? ', ada riwayat lembur' : ', belum ada data'}${k === cur ? ', periode berjalan' : ''}"><span>${esc(shortRange(p))}</span>${ada ? '<i></i>' : ''}${k === cur ? '<em>sekarang</em>' : ''}</button>`;
+    }).join('');
+    return `<div class="scrim"><button class="bg" data-rp="close" aria-label="Tutup pilihan periode"></button>
+      <div class="sheet" role="dialog" aria-label="Pilih periode"><div class="handle"></div>
+      <div class="top" style="gap:8px"><button class="circle" data-rp="y-" aria-label="Tahun sebelumnya" style="box-shadow:none;background:var(--bg)">${I.back}</button>
+        <div style="flex:1;text-align:center;font-size:18px;font-weight:800" aria-live="polite">Periode ${rv.year}</div>
+        <button class="circle" data-rp="y+" aria-label="Tahun berikutnya" style="box-shadow:none;background:var(--bg)">${I.next}</button></div>
+      ${rv.pick ? pickHtml() : `<div class="rpgrid">${cells}</div>`}
+      ${rv.pick ? '' : `<div class="row2"><button class="btn out" data-rp="drive" style="font-size:14px">Cari dokumen dari Drive</button><button class="btn out" data-rp="rapi" style="font-size:14px" ${rv.busy2 ? 'disabled' : ''}>${rv.busy2 ? 'Merapikan…' : 'Rapikan ke folder Lembur'}</button></div>`}
+      <div class="legend"><span><u style="width:8px;height:8px;background:var(--dot)"></u>Ada riwayat lembur</span><span><u style="width:12px;height:12px;background:var(--primary)"></u>Dipilih</span></div></div></div>`;
+  }
+  function pickHtml() {
+    const k = rv.pick;
+    const body = k.busy ? '<div class="card small" style="text-align:center" role="status">Memuat daftar dokumen…</div>' : k.err ? `<div class="msg err">${esc(k.err)}</div>`
+      : !k.list.length ? '<div class="card small" style="text-align:center">Tidak ada dokumen di Drive.</div>'
+      : L.pickList(k.list, cfg.periods).map((x) => `<button class="rpcell" data-rp="doc" data-rid="${esc(x.id)}" style="width:100%"><span>${esc(x.name)}</span>${x.done ? '<em>sudah masuk riwayat</em>' : ''}</button>`).join('');
+    return `<div class="small" style="font-weight:700">Pilih dokumen lembur kamu</div><div style="display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto">${body}</div><button class="btn out" data-rp="tutup-drive" style="font-size:14px">Kembali ke daftar periode</button>`;
+  }
+  const shortRange = (p) => `${short(p.start)}${p.start.getFullYear() !== p.end.getFullYear() ? ' ' + p.start.getFullYear() : ''} – ${short(p.end)} ${p.end.getFullYear()}`;
+  function onRp(d) {
+    if (!rv) return;
+    if (d.rp === 'open') { rv.open = true; rv.year = L.yearOf(rv.p); render(); return cariDokumenLama(); }
+    if (d.rp === 'close') { rv.open = false; rv.pick = null; return render(); }
+    if (d.rp === 'drive') return bukaDaftarDrive();
+    if (d.rp === 'tutup-drive') { rv.pick = null; return render(); }
+    if (d.rp === 'rapi') return rapikanFolder();
+    if (d.rp === 'doc') return pakaiDokumen(d.rid);
+    if (d.rp === 'y-' || d.rp === 'y+') { rv.year += d.rp === 'y+' ? 1 : -1; return render(); }
+    if (d.rp === 'pick') return pilihPeriode(L.periodsOfYear(rv.year).find((p) => L.keyOf(p.start) === d.rk));
+    return pilihPeriode(L.shiftPeriod(rv.p, d.rp === 'prev' ? -1 : 1));
+  }
+
   function viewLembur() {
-    const tt = totals();
+    if (!rv) { rv = { p: L.periodFor(new Date()), doc: '', s: null, busy: false, err: null, open: false }; catatPeriode(); rv.doc = rvDocFor(rv.p); if (rv.doc && rv.doc !== DOC_ID) setTimeout(() => pilihPeriode(rv.p), 0); }
+    const live = rv.doc === DOC_ID, S = live ? st : rv.s, ro = !live;   // ro: riwayat periode lain, hanya dilihat
+    const tt = S ? totals(S) : { n: 0, text: '0 m' };
+    const head = `<h1>Rekap lembur</h1>
+    <div class="period"><button class="circle" data-rp="prev" aria-label="Periode sebelumnya">${I.back}</button>
+      <button class="mid" data-rp="open" aria-haspopup="dialog" aria-label="Pilih periode, sekarang ${esc(shortRange(rv.p))}" style="border:0;font:inherit;color:inherit;cursor:pointer"><div class="a">Periode</div><div class="b">${esc(shortRange(rv.p))}</div></button>
+      <button class="circle" data-rp="next" aria-label="Periode berikutnya">${I.next}</button></div>`;
+    if (ro) {
+      const isNow = rvKey() === L.keyOf(L.periodFor(new Date()).start);
+      if (rv.busy) return head + '<div class="card small" style="text-align:center" role="status">Memuat riwayat…</div>';
+      if (rv.err) return head + `<div class="msg err">${esc(rv.err)}</div>`;
+      if (!S) return head + `<div class="card small" style="text-align:center">${isNow ? 'Belum ada dokumen untuk periode berjalan ini.' : 'Belum ada data lembur di periode ini.'}</div>` + (isNow ? '<button class="btn" data-np="1">Buat dokumen periode ini</button>' : '');
+    }
     const bars = (m) => { const n = m >= 240 ? 4 : m >= 180 ? 3 : m >= 120 ? 2 : 1; return `<span class="bars" aria-hidden="true">${[6, 9, 12, 16].map((h, i) => `<b class="${i < n ? 'f' : ''}" style="height:${h}px"></b>`).join('')}</span>`; };
-    const body = filledRows().map((r, i) => { const m = L.validateEnd(r.mulai, r.selesai).ok ? L.durationMin(r.mulai, r.selesai) : 0; return `<button class="stop" style="--i:${i}" data-row="${esc(r.dateStr)}" aria-label="Ubah atau hapus lembur ${esc(r.dateStr)}"><div class="r1"><span class="dt">${r.date.getDate()} ${BLN[r.date.getMonth()]} · ${esc(r.jadwal)}</span>${bars(m)}</div><div class="jb">${esc(r.lokasi)}${r.ket ? ' · ' + esc(r.ket) : ''}</div><span class="tg">${esc(r.mulai)} – ${esc(r.selesai)}</span>${FOTO ? (fotoAda().has(L.fmtDate(r.date)) ? '<span class="tg" style="margin-left:6px">foto ✓</span>' : '<span class="tg" style="margin-left:6px;background:var(--peach);color:var(--on-peach)">belum ada foto</span>') : ''}</button>`; }).join('');
-    return `<h1>Rekap lembur</h1>
-    <div class="period"><button class="circle" disabled aria-label="Periode sebelumnya belum tersedia">${I.back}</button>
-      <div class="mid"><div class="a">Periode</div><div class="b">${esc(periodLabel())}</div></div>
-      <button class="circle" disabled aria-label="Periode berikutnya belum tersedia">${I.next}</button></div>
+    const body = filledRows(S).map((r, i) => { const m = L.validateEnd(r.mulai, r.selesai).ok ? L.durationMin(r.mulai, r.selesai) : 0; return `<${ro ? 'div' : 'button'} class="stop" style="--i:${i}${ro ? ';cursor:default' : ''}" ${ro ? '' : `data-row="${esc(r.dateStr)}" aria-label="Ubah atau hapus lembur ${esc(r.dateStr)}"`}><div class="r1"><span class="dt">${r.date.getDate()} ${BLN[r.date.getMonth()]} · ${esc(r.jadwal)}</span>${bars(m)}</div><div class="jb">${esc(r.lokasi)}${r.ket ? ' · ' + esc(r.ket) : ''}</div><span class="tg">${esc(r.mulai)} – ${esc(r.selesai)}</span>${FOTO && !ro ? (fotoAda().has(L.fmtDate(r.date)) ? '<span class="tg" style="margin-left:6px">foto ✓</span>' : '<span class="tg" style="margin-left:6px;background:var(--peach);color:var(--on-peach)">belum ada foto</span>') : ''}</${ro ? 'div' : 'button'}>`; }).join('');
+    return `${head}
     <div style="display:flex;gap:10px;flex-wrap:wrap"><span class="pillbig" style="background:var(--lav);color:var(--on-lav)">${tt.n} hari lembur</span><span class="pillbig" style="background:var(--blue);color:var(--on-blue)">Total ${esc(tt.text)}</span></div>
     ${flash ? `<div class="msg ${flash.err ? 'err' : ''}">${esc(flash.text)}</div>` : ''}
     ${tt.n ? `<div class="route">${body}</div>
-      <div class="small" style="text-align:center;padding:0 12px">Hanya tanggal yang ada lemburnya yang tampil. Ketuk baris untuk mengubah atau menghapus.</div>`
-      : '<div class="card small" style="text-align:center">Belum ada lembur di periode ini. Ketuk Tambah untuk mencatat.</div>'}
-    <div class="row2"><button class="btn out" data-go="cetak">${I.print} Cetak PDF</button><button class="btn" data-new="1" style="font-size:15px">${I.plus} Tambah</button></div>`;
+      <div class="small" style="text-align:center;padding:0 12px">Hanya tanggal yang ada lemburnya yang tampil. ${ro ? 'Ini riwayat periode lama, hanya untuk dilihat.' : 'Ketuk baris untuk mengubah atau menghapus.'}</div>`
+      : `<div class="card small" style="text-align:center">Belum ada lembur di periode ini.${ro ? '' : ' Ketuk Tambah untuk mencatat.'}</div>`}
+    ${ro ? '' : `<div class="row2"><button class="btn out" data-go="cetak">${I.print} Cetak PDF</button><button class="btn" data-new="1" style="font-size:15px">${I.plus} Tambah</button></div>`}`;
   }
 
   /* ---------- Foto bukti lembur ---------- */
@@ -1783,7 +2020,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
   async function kirimFoto(date, f) {   // unggah sementara ke Drive, sisipkan ke dokumen, lalu hapus file sementara
     const tmp = await WEB.foto.pinjam(f.blob);
-    try { st = await L.addPhoto(call, DOC_ID, date, tmp.uri, L.fitSize(f.w, f.h)); } finally { WEB.foto.selesai(tmp.id).catch(() => {}); }
+    try { st = await L.addPhoto(call, DOC_ID, date, tmp.uri, L.fitSize(f.w, f.h)); if (st.fotoTidakUrut) setTimeout(() => toast('Foto masuk, tapi urutan tanggalnya belum bisa dirapikan otomatis.'), 800); } finally { WEB.foto.selesai(tmp.id).catch(() => {}); }
   }
   function fotoField() {
     const d = fromIso(form.date), ada = !!d && fotoAda().has(L.fmtDate(d));
@@ -2111,6 +2348,29 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     try { await WEB.signIn(); loginErr = null; await start(); } catch (e) { loginErr = errText(e); view = 'login'; render(); }
   }
   const TPL = L.TEMPLATES, tplName = (id) => (TPL.find((t) => t.id === id) || TPL[0]).name;
+  const opsiFor = (map, id) => ({ ...L.defaultOpsi(id), ...((map || {})[id] || {}) });
+  const OPSI = [['user', 'Tanda tangan User', 'Kolom "User" di tengah tanda tangan karyawan dan atasan'], ['total', 'Total hari kerja', 'Baris "Total hari kerja : ___ Hari" di atas tanda tangan'], ['absen', 'Ketidakhadiran', 'Baris Sakit, Cuti, Alpa (diisi tangan) di atas tanda tangan']];
+  // contoh tampilan templat (skema, bukan dokumen asli): bagian opsi disorot saat dipakai
+  function tplPreview(S) {
+    const o = opsiFor(S.opsi, S.template), head = S.template === 'mitra' ? '#9db4e4' : '#dfe3f3', name = tplName(S.template);
+    const bar = (w, h = 3, c = '#c9ced6') => `<i style="display:block;min-width:0;height:${h}px;width:${w};background:${c};border-radius:2px"></i>`;
+    const hl = 'outline:2px solid var(--primary);outline-offset:1px;border-radius:3px;background:rgba(128,128,128,.12)';
+    const rows = Array.from({ length: 9 }, () => `<div style="display:grid;grid-template-columns:8fr 16fr 20fr 12fr 10fr 10fr 10fr 14fr;gap:2px;margin-top:2px">${Array.from({ length: 8 }, () => bar('100%', 4, '#e6e9ee')).join('')}</div>`).join('');
+    const line = (t, on) => (on ? `<div style="${hl};padding:2px 4px;margin-top:3px;font-size:8px;color:#222;white-space:nowrap;overflow:hidden">${t}</div>` : '');
+    const col = (t, who) => `<div style="flex:1;text-align:center;font-size:7px;color:#444">${t}<div style="height:22px"></div>${who}<div style="font-size:6px;margin-top:2px">Tanggal: ______</div></div>`;
+    return `<div class="small" style="font-weight:700;margin-top:4px">Contoh tampilan <span style="font-weight:500;opacity:.75">(skema ${esc(name)}, halaman 1)</span></div>
+    <div role="img" aria-label="Contoh halaman 1 templat ${esc(name)}: ${[o.user && 'tanda tangan User', o.total && 'total hari kerja', o.absen && 'ketidakhadiran'].filter(Boolean).join(', ') || 'tanpa opsi tambahan'}" style="background:#fff;color:#222;border-radius:12px;padding:12px;box-shadow:var(--shadow);font-family:Arial,sans-serif">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start"><div style="width:34%">${bar('100%', 3, '#aab')}<div style="margin-top:3px">${bar('90%', 3, '#cfd3da')}${bar('80%', 3, '#cfd3da').replace('<i ', '<i data-x ')}</div></div><div style="font-size:8px;font-weight:700;color:#333">FORM TUNJANGAN KERJA</div><div style="font-size:7px;font-weight:700;color:#555;border:1px solid #ccc;padding:2px 5px;border-radius:4px">${esc(name)} · Biznet</div></div>
+      <div style="margin-top:6px;background:${head};height:9px;border-radius:2px"></div>${rows}
+      <div style="margin-top:5px;font-size:6px;color:#666">Keterangan: 1. Harap diisi dengan jelas dan benar…</div>
+      ${line('Total hari kerja : ______ Hari', o.total)}${line('Ketidakhadiran : Sakit ____ Hari &nbsp; Cuti ____ Hari &nbsp; Alpa ____ Hari', o.absen)}
+      <div style="display:flex;gap:6px;margin-top:8px">${col('Karyawan yang membuat absensi,', '( Nama )')}${o.user ? `<div style="flex:1;${hl};padding:2px 0">${col('User,', '(          )').replace('flex:1;', '')}</div>` : ''}${col('Mengetahui atasan,', '( Atasan )')}</div>
+    </div>
+    <div class="small">Bagian yang berbingkai adalah yang ditambahkan oleh pilihan di atas. Halaman berikutnya berisi slip SPL.</div>`;
+  }
+  const opsiButton = (S) => { const o = opsiFor(S.opsi, S.template), on = OPSI.filter(([k]) => o[k]).map(([, n]) => n); return `<button class="btn out" data-set="opsi-open" aria-haspopup="dialog" style="height:auto;min-height:56px;padding:10px 14px;font-size:14px;justify-content:space-between;text-align:left"><span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px"><b>Custom templat ${esc(tplName(S.template))}</b><span style="font-size:11px;font-weight:500;opacity:.8">${on.length ? 'Dipakai: ' + esc(on.join(', ')) : 'Bawaan, tanpa tambahan'}</span></span><span aria-hidden="true">${I.next}</span></button>`; };
+  const opsiSheet = (S) => `<div class="scrim"><button class="bg" data-set="opsi-close" aria-label="Tutup custom templat"></button><div class="sheet" role="dialog" aria-label="Custom templat ${esc(tplName(S.template))}" style="max-height:88vh;overflow-y:auto"><div class="handle"></div>${opsiCard(S)}<button class="btn" data-set="opsi-close" style="margin-top:6px">Selesai</button></div></div>`;
+  const opsiCard = (S) => { const o = opsiFor(S.opsi, S.template); return `<div class="small" style="font-weight:700;margin-top:4px">Isi templat ${esc(tplName(S.template))}</div><div style="display:flex;flex-direction:column;gap:8px">${OPSI.map(([k, n, h]) => `<button class="btn ${o[k] ? '' : 'out'}" data-set="opsi-${k}" role="switch" aria-checked="${!!o[k]}" style="height:auto;min-height:52px;padding:10px 14px;font-size:14px;justify-content:space-between;text-align:left"><span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px"><b>${n}</b><span style="font-size:11px;font-weight:500;opacity:.8">${h}</span></span><span>${o[k] ? 'Dipakai' : 'Tidak'}</span></button>`).join('')}</div>${tplPreview(S)}<div class="small">Berlaku untuk dokumen periode berikutnya. Dokumen yang sedang dipakai tidak berubah. Pilihan disimpan terpisah untuk tiap templat.</div>`; };
   const tplCards = (S) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${TPL.map((t) => `<button class="btn ${S.template === t.id ? '' : 'out'}" data-set="tpl-${t.id}" style="height:auto;min-height:56px;padding:10px;font-size:14px;flex-direction:column">${S.template === t.id ? I.check + ' ' : ''}${esc(t.name)}</button>`).join('')}${[3, 4].map((n) => `<div class="small" style="border:1px dashed var(--line,#ccc);border-radius:16px;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:.55">Templat ${n}<b style="font-size:10px;letter-spacing:.08em">SEGERA</b></div>`).join('')}</div>`;
   let tema = L.bacaTema();
   const terapTema = () => L.terapkanTema(tema, new Date(), document.documentElement);
@@ -2127,7 +2387,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     <div class="msg">${baru ? 'Dokumen form lembur dan slip SPL dibuatkan otomatis di Google Drive kamu, sudah terisi datamu.' : 'Tempel tautan dokumen form lembur yang sudah ada. Data profil dibaca dari dokumen itu.'}</div>` : ''}
     ${baru ? '' : f('doc', 'Tautan dokumen form lembur', 'https://docs.google.com/document/d/…', S.doc)}
     ${baru ? `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div>${tplCards(S)}` : ''}
-    ${first ? '' : `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div><div style="display:flex;gap:12px;align-items:center;justify-content:space-between"><div style="flex:1;min-width:0"><b style="font-size:16px">${esc(tplName(S.template))}</b><div class="small" style="margin-top:2px">Dipakai untuk dokumen periode berikutnya. Dokumen yang sedang dipakai tidak berubah.</div></div><button class="btn out" data-set="tpl-pick" style="flex:none;width:auto;min-width:84px;padding:0 18px;height:40px;font-size:13px">${S.pick ? 'Tutup' : 'Ganti'}</button></div>${S.pick ? tplCards(S) : ''}<button class="btn out" data-set="applylogo" ${S.busy ? 'disabled' : ''} style="height:44px;font-size:13px">Terapkan logo ${esc(tplName(S.template))} ke dokumen aktif</button><div class="small">Hanya mengganti gambar logo kiri di dokumen yang sedang dipakai. Isi form dan slip tidak berubah.</div>`}
+    ${first ? '' : `<div class="small" style="font-weight:700;margin-top:4px">Templat dokumen</div><div style="display:flex;gap:12px;align-items:center;justify-content:space-between"><div style="flex:1;min-width:0"><b style="font-size:16px">${esc(tplName(S.template))}</b><div class="small" style="margin-top:2px">Dipakai untuk dokumen periode berikutnya. Dokumen yang sedang dipakai tidak berubah.</div></div><button class="btn out" data-set="tpl-pick" style="flex:none;width:auto;min-width:84px;padding:0 18px;height:40px;font-size:13px">${S.pick ? 'Tutup' : 'Ganti'}</button></div>${S.pick ? tplCards(S) : ''}${opsiButton(S)}<button class="btn out" data-set="applylogo" ${S.busy ? 'disabled' : ''} style="height:44px;font-size:13px">Terapkan logo ${esc(tplName(S.template))} ke dokumen aktif</button><div class="small">Hanya mengganti gambar logo kiri di dokumen yang sedang dipakai. Isi form dan slip tidak berubah.</div>`}
     ${temaCard()}
     <div class="small" style="font-weight:700;margin-top:4px">Profil</div>
     ${f('nama', 'Nama lengkap', 'mis. Budi Santoso', S.nama)}
@@ -2155,8 +2415,8 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
         const need = missing(p, ['nama', 'posisi', 'lokasi', 'nik']);
         if (need.length) return fail(need.join(', ') + ' wajib diisi.');
         S.busy = true; render();
-        const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(S.template), S.template);
-        applyCfg({ docId: r.id, template: S.template, profile: p, sheetId, finId: (cfg && cfg.finId) || '', cutiId: (cfg && cfg.cutiId) || '' }); writeCfg(cfg); st = r.state;
+        const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(S.template), S.template, await pastikanFolder(), opsiFor(S.opsi, S.template));
+        applyCfg({ docId: r.id, template: S.template, profile: p, sheetId, finId: (cfg && cfg.finId) || '', cutiId: (cfg && cfg.cutiId) || '', periods: (cfg && cfg.periods) || {}, opsi: S.opsi }); writeCfg(cfg); st = r.state;
         toast('Dokumen lembur dibuat di Drive kamu');
       } else {
         const docId = first ? idOf(S.doc) : (idOf(S.doc) || DOC_ID);
@@ -2174,7 +2434,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
           const args = { documentId: docId, requests: reqs }; if (s.revisionId) args.writeControl = { requiredRevisionId: s.revisionId };
           await call('Google_Docs', 'update_doc', args); cur = await L.loadPeriod(call, docId);
         }
-        applyCfg({ docId, template: S.template, profile: prof, sheetId, finId: (cfg && cfg.finId) || '', cutiId: (cfg && cfg.cutiId) || '' }); writeCfg(cfg); st = cur;
+        applyCfg({ docId, template: S.template, profile: prof, sheetId, finId: (cfg && cfg.finId) || '', cutiId: (cfg && cfg.cutiId) || '', periods: (cfg && cfg.periods) || {}, opsi: S.opsi }); writeCfg(cfg); st = cur;
         toast(reqs.length ? 'Pengaturan tersimpan dan profil diterapkan ke dokumen' : 'Pengaturan tersimpan');
       }
       if (finNew !== ((cfg && cfg.finId) || '')) {
@@ -2192,7 +2452,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const S = setup; S.err = null; S.msg = null; S.busy = true; render();
     try {
       await L.applyLogo(call, DOC_ID, S.template);
-      cfg = { ...cfg, template: S.template }; writeCfg(cfg);
+      cfg = { ...cfg, template: S.template, opsi: S.opsi }; writeCfg(cfg);
       S.msg = `Logo ${tplName(S.template)} sudah dipasang di dokumen aktif. Buka atau cetak ulang untuk melihatnya.`;
     } catch (e) { S.err = 'Logo gagal diganti: ' + errText(e); }
     S.busy = false; render();
@@ -2202,9 +2462,10 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const p = cfg && cfg.profile;
     if (!p || !p.nama || !p.posisi || !p.lokasi || !p.nik) { view = 'setup'; setup = blankSetup({ ...(p || {}), template: (cfg && cfg.template) || 'dgm', finlink: finUrl(), sheet: cfg && cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '', doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', err: 'Lengkapi profil dulu (nama, posisi, lokasi, NIK), lalu coba lagi.' }); return render(); }
     busy = true; flash = { text: 'Membuat dokumen periode baru di Drive kamu…' }; render();
+    catatPeriode();   // dokumen lama tetap bisa dibuka lewat riwayat
     try {
-      const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(cfg.template), cfg.template);
-      applyCfg({ ...cfg, docId: r.id }); writeCfg(cfg); st = r.state; flash = null; toast('Dokumen periode baru siap dipakai');
+      const r = await L.createDoc(call, p, L.periodOf(new Date()).start, L.templateDoc(cfg.template), cfg.template, await pastikanFolder(), opsiFor(cfg.opsi, cfg.template));
+      applyCfg({ ...cfg, docId: r.id }); writeCfg(cfg); st = r.state; rv = null; catatPeriode(); flash = null; toast('Dokumen periode baru siap dipakai');
     } catch (e) { flash = { err: true, text: 'Dokumen periode baru gagal dibuat: ' + errText(e) }; }
     busy = false; render();
   }
@@ -2640,13 +2901,13 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const showNav = ['home', 'lembur', 'data', 'uang', 'cuti', 'riwayat', 'target'].includes(view), curNav = { riwayat: 'uang', target: 'uang' }[view] || view;
     $('#nav').hidden = !showNav;
     $('#nav').innerHTML = navItems().map(([k, n, ic]) => `<button data-go="${k}" ${curNav === k ? 'aria-current="page"' : ''}>${ic}${n}</button>`).join('');
-    $('#over').innerHTML = tourI >= 0 ? tourOverlay() : fin.sheet && fin.tx ? finSheetHtml() : saved ? savedDialog() : pending ? confirmSheet() : rowSheet ? rowSheetHtml() : cal ? calSheet() : '';
+    $('#over').innerHTML = tourI >= 0 ? tourOverlay() : fin.sheet && fin.tx ? finSheetHtml() : saved ? savedDialog() : pending ? confirmSheet() : rowSheet ? rowSheetHtml() : cal ? calSheet() : view === 'setup' && setup && setup.opsiOpen ? opsiSheet(setup) : view === 'lembur' && rv && rv.open ? rpSheet() : '';
     if (keep) { const el = document.getElementById(keep); if (el) { el.focus(); try { el.setSelectionRange(sel, sel); } catch (e) {} } }
   }
 
   window.addEventListener('resize', () => { if (tourI >= 0) render(); });
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-tema],[data-np],[data-login],[data-fa],[data-cu],[data-tour]');
+    const t = e.target.closest('[data-go],[data-new],[data-back],[data-shift],[data-cal],[data-day],[data-save],[data-pend],[data-row],[data-rs],[data-sv],[data-print],[data-tab],[data-data],[data-set],[data-tema],[data-np],[data-rp],[data-login],[data-fa],[data-cu],[data-tour]');
     if (!t) return;
     const d = t.dataset;
     if (d.tour) {
@@ -2664,12 +2925,15 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     if (d.set === 'mode-baru' || d.set === 'mode-ada') { setup.mode = d.set === 'mode-baru' ? 'baru' : 'ada'; setup.err = null; return render(); }
     if (d.set === 'applylogo') return onApplyLogo();
     if (d.set === 'tpl-pick') { setup.pick = !setup.pick; return render(); }
+    if (d.set === 'opsi-open' || d.set === 'opsi-close') { setup.opsiOpen = d.set === 'opsi-open'; return render(); }
+    if (d.set && d.set.startsWith('opsi-')) { const k = d.set.slice(5), o = opsiFor(setup.opsi, setup.template); setup.opsi = { ...setup.opsi, [setup.template]: { ...o, [k]: !o[k] } }; return render(); }
     if (d.set && d.set.startsWith('tpl-')) { setup.template = d.set.slice(4); return render(); }
     if (d.set === 'copyfin') { const u = setup.finlink; try { navigator.clipboard.writeText(u).then(() => toast('Tautan disalin'), () => toast('Salin manual: tekan lama di kolom tautan')); } catch (er) { toast('Salin manual: tekan lama di kolom tautan'); } return; }
     if (d.set) return onSetup();
+    if (d.rp) return onRp(d);
     if (d.np) return onNewPeriod();
     if (d.login) return onLogin();
-    if (d.go) { if (d.go === 'setup' && cfg) setup = blankSetup({ ...(cfg.profile || {}), template: cfg.template || 'dgm', finlink: finUrl(), doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', sheet: cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '' }); view = d.go; flash = null; sheet.cur = null; sheet.data = null; if (view === 'data') ensureTabs(); render(); return scrollTo(0, 0); }
+    if (d.go) { if (d.go === 'setup' && cfg) setup = blankSetup({ ...(cfg.profile || {}), template: cfg.template || 'dgm', opsi: cfg.opsi || {}, finlink: finUrl(), doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', sheet: cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '' }); view = d.go; flash = null; if (d.go === 'lembur') rv = null; sheet.cur = null; sheet.data = null; if (view === 'data') ensureTabs(); render(); return scrollTo(0, 0); }
     if (d.new) return startNew();
     if (d.back) { view = form.editing ? 'lembur' : 'home'; form = { ...EMPTY }; flash = null; return render(); }
     if (d.shift) { form.shift = d.shift; return render(); }
