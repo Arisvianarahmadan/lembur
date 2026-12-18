@@ -1583,6 +1583,12 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       { sel: '#nav', judul: 'Menu bawah', isi: 'Pindah antar Beranda, Lembur, Uang, dan Cuti.' },
       { sel: '[data-go="setup"]', judul: 'Pengaturan', isi: 'Ubah profil, templat, tema, dan buka panduan ini lagi.' },
     ],
+    baru: [
+      { view: 'home', judul: 'Ada yang baru', isi: 'Beberapa fitur baru siap dipakai. Kita lihat langsung di tempatnya.' },
+      { view: 'home', sel: '[data-new]', judul: 'SPL dan foto otomatis urut', isi: 'Catat lembur tanggal berapa pun, slip SPL dan foto bukti kini tersusun menurut tanggal.' },
+      { view: 'lembur', sel: '[data-rp="open"]', judul: 'Riwayat per periode', isi: 'Ketuk kotak Periode (atau tombol ‹ ›) untuk melihat periode lama. Di dalamnya ada juga cari dokumen dari Drive dan rapikan ke folder Lembur.' },
+      { view: 'setup', sel: '[data-set="opsi-open"]', judul: 'Custom templat', isi: 'Aktifkan TTD user, total hari kerja, dan ketidakhadiran per templat, lengkap dengan contoh tampilan. Berlaku untuk dokumen periode baru.' },
+    ],
   };
   const FASE = Object.keys(STEPS);
   const k = (f) => KEY + (f ? '.' + f : '');
@@ -1653,6 +1659,22 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   // periode dokumen yang dipilih manual, dibaca dari isinya; hanya sah bila mulai tgl 16 dan ada baris tanggal
   const keyFromState = (s) => (s && s.period && s.period.start.getDate() === 16 && s.rows && s.rows.length ? keyOf(s.period.start) : null);
   const api = { FOLDER, folderQuery, inFolderQuery, docsQuery, pickList, keyFromState, keyOf, periodFor, shiftPeriod, yearOf, periodsOfYear, startFromName, driveQuery, mergeRegistry };
+  if (typeof module !== 'undefined') module.exports = api;
+  globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
+})();
+
+// Penanda "yang baru": sekali per versi, hanya untuk pengguna lama (panduan awalnya sudah selesai). Status per perangkat.
+(function () {
+  const VERSI = '2026-12-18';
+  const KEY = 'lembur.baru', TOUR = 'lembur.tour.home';
+  function perluBaru(st) {
+    try {
+      if (!st.getItem(TOUR)) { st.setItem(KEY, VERSI); return false; }   // pengguna baru: panduan dulu, popup ini tidak perlu
+      return st.getItem(KEY) !== VERSI;
+    } catch (e) { return false; }
+  }
+  const tandaiBaru = (st) => { try { st.setItem(KEY, VERSI); } catch (e) {} };
+  const api = { VERSI, perluBaru, tandaiBaru };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.Lembur = Object.assign(globalThis.Lembur || {}, api);
 })();
@@ -2883,7 +2905,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   }
 
   const navItems = () => [['home', 'Beranda', I.home], ['lembur', 'Lembur', I.clock], ['uang', 'Uang', I.wallet], ['cuti', 'Cuti', I.cal], ...(cfg && cfg.sheetId ? [['data', 'Data', I.grid]] : [])];
-  let tourI = -1, tourFase = '', tourSeen = {};   // panduan pertama kali: tourI -1 = tertutup
+  let tourI = -1, tourFase = '', tourSeen = {}, baruSeen = false;   // panduan pertama kali: tourI -1 = tertutup
   const tourStore = () => { try { return localStorage; } catch (e) { return { getItem() { throw 0; } }; } };
   function tourOverlay() {
     const s = L.STEPS[tourFase][tourI], el = s.sel && document.querySelector(s.sel);
@@ -2891,9 +2913,11 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const r = el && el.getBoundingClientRect();
     return L.tourHtml(tourFase, tourI, r && r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null, window.innerWidth, window.innerHeight);
   }
+  function goView(v) { if (v === 'setup' && cfg) setup = blankSetup({ ...(cfg.profile || {}), template: cfg.template || 'dgm', opsi: cfg.opsi || {}, finlink: finUrl(), doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', sheet: cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '' }); view = v; flash = null; if (v === 'lembur') rv = null; sheet.cur = null; sheet.data = null; if (view === 'data') ensureTabs(); render(); scrollTo(0, 0); }
   function render() {
     const fase = view === 'setup' && !cfg ? 'setup' : view === 'home' ? 'home' : '';
     if (fase && tourI < 0 && !tourSeen[fase]) { tourSeen[fase] = true; if (L.perluTur(tourStore(), fase)) { tourFase = fase; tourI = 0; } }
+    if (view === 'home' && tourI < 0 && !baruSeen && cfg) { baruSeen = true; if (L.perluBaru(tourStore())) { tourFase = 'baru'; tourI = 0; } }   // sekali per versi, setelah panduan
     const keep = document.activeElement && document.activeElement.id;
     const sel = keep && document.activeElement.selectionStart;
     $('#app').className = view !== lastView ? 'enter' : ''; lastView = view;
@@ -2917,6 +2941,11 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       else if (d.tour === 'next' && tourI < n - 1) tourI++;
       else if (d.tour === 'next') { tourI = -1; L.tandaiTur(tourStore(), tourFase); }   // selesai: fase ini saja
       else { tourI = -1; L.tandaiTur(tourStore()); }   // lewati: semua fase
+      if (tourFase === 'baru') {   // panduan "yang baru": pindah ke layar langkahnya; selesai/lewati = tandai versi ini dan kembali ke Beranda
+        const tujuan = tourI >= 0 ? L.STEPS.baru[tourI].view : 'home';
+        if (tourI < 0) L.tandaiBaru(tourStore());
+        if (tujuan !== view) { goView(tujuan); if (tourI >= 0) setTimeout(() => { if (tourI >= 0) render(); }, 800); return; }   // layar yang memuat data: gambar ulang saat elemennya sudah ada
+      }
       return render();
     }
     if (d.tema) { if (d.tema === 'dekor') tema.dekor = !tema.dekor; else tema.mode = d.tema; L.simpanTema(tema); terapTema(); return render(); }
@@ -2933,7 +2962,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     if (d.rp) return onRp(d);
     if (d.np) return onNewPeriod();
     if (d.login) return onLogin();
-    if (d.go) { if (d.go === 'setup' && cfg) setup = blankSetup({ ...(cfg.profile || {}), template: cfg.template || 'dgm', opsi: cfg.opsi || {}, finlink: finUrl(), doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', sheet: cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '' }); view = d.go; flash = null; if (d.go === 'lembur') rv = null; sheet.cur = null; sheet.data = null; if (view === 'data') ensureTabs(); render(); return scrollTo(0, 0); }
+    if (d.go) return goView(d.go);
     if (d.new) return startNew();
     if (d.back) { view = form.editing ? 'lembur' : 'home'; form = { ...EMPTY }; flash = null; return render(); }
     if (d.shift) { form.shift = d.shift; return render(); }
