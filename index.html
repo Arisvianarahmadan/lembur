@@ -256,7 +256,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
 <script>
 (function () {
   const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const START = { Pagi: '18.00', Sore: '00.30', Malam: '08.30' };
+  const START = { Pagi: '18.00', Siang: '21.00', Sore: '00.30', Malam: '08.30' };
   const pad = (n) => String(n).padStart(2, '0');
   const TIME = /^([01]\d|2[0-3])\.([0-5]\d)$/;
 
@@ -679,7 +679,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const D = globalThis.Lembur && globalThis.Lembur.parseRows ? globalThis.Lembur : require('./doctable.js');
   const JABATAN = 'Network Distribution Engineer';
   const BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-  const SHIFT = ['Pagi', 'Sore', 'Malam'];
+  const SHIFT = ['Pagi', 'Siang', 'Sore', 'Malam'];
 
   // hasil konektor bisa berupa string JSON atau objek; bentuk dokumen: {content:{tabs:[...]}} atau {tabs:[...]}
   function bodyOf(res) {
@@ -722,7 +722,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const err = (error) => ({ ok: false, error });
     const date = inp.date;
     if (!(date instanceof Date) || isNaN(date)) return err('Tanggal belum dipilih');
-    if (!SHIFT.includes(inp.shift)) return err('Pilih shift Pagi, Sore, atau Malam');
+    if (!SHIFT.includes(inp.shift)) return err('Pilih shift Pagi, Siang, Sore, atau Malam');
     if (!inp.lokasi || !inp.lokasi.trim()) return err('Lokasi wajib diisi');
     if (!inp.ket || !inp.ket.trim()) return err('Keterangan kegiatan wajib diisi');
     const mulai = L.startFor(inp.shift);
@@ -1811,9 +1811,10 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const HARI3 = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
   const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const BLN_L = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-  const SHIFTS = ['Pagi', 'Sore', 'Malam'];
+  const SHIFTS = ['Pagi', 'Siang', 'Sore', 'Malam'];
   const NOTE = {
     Pagi: 'Jam mulai otomatis 18.00 untuk shift pagi.',
+    Siang: 'Jam mulai otomatis 21.00 untuk shift siang. Jam selesai atur sendiri. Tetap tercatat di tanggal shift.',
     Sore: 'Jam mulai otomatis 00.30 untuk shift sore. Tetap tercatat di tanggal shift.',
     Malam: 'Jam mulai otomatis 08.30 untuk shift malam. Tetap tercatat di tanggal shift.',
   };
