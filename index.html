@@ -3059,6 +3059,9 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       if (WEB) {
         mcp = WEB.mcp;
         if (WEB.loadCfg) await WEB.loadCfg();
+        // sesi habis tapi akun sudah dikenal: coba perbarui token diam-diam (prompt kosong); bila peramban memblokir popup atau gagal, tampilkan tombol Lanjutkan
+        // shortcut: tanpa server tidak ada refresh token dan popup butuh izin peramban; bila situs ini diizinkan membuka popup, pembaruan jalan tanpa ketukan
+        if (!WEB.signedIn() && WEB.hint()) { try { await Promise.race([WEB.signIn(), new Promise((_, no) => setTimeout(no, 12000))]); } catch (e) { /* lanjut ke layar login */ } }
         if (!WEB.signedIn()) { view = 'login'; return render(); }
         return await start();
       }
