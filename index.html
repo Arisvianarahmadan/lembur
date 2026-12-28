@@ -3207,13 +3207,19 @@ requestAnimationFrame(frame);
 
 }
  var el=document.createElement('div');el.id='opn';el.className=v;el.setAttribute('aria-hidden','true');
- el.innerHTML='<canvas></canvas>'+(v==='ka'?KA:L3);
+ var ctx={stop:false},tm;
+ function tutup(){if(ctx.stop)return;ctx.stop=true;clearTimeout(tm);el.classList.add('out');setTimeout(function(){el.remove()},600)}
+ function lama(){el.innerHTML='<canvas></canvas>'+(v==='ka'?KA:L3);try{(v==='ka'?startKA:startL3)(el.querySelector('canvas'),ctx)}catch(e){}tm=setTimeout(tutup,v==='ka'?7000:6000)}
+ function adaWebGL(){try{var c=document.createElement('canvas');return !!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){return false}}
+ // langit 3D: scene WebGL di opening-langit.html (dimuat hanya saat opening tampil); gagal/tanpa WebGL -> langit canvas lama
+ function baru(){var f=document.createElement('iframe');f.src='opening-langit.html?app=1';f.title='';f.setAttribute('tabindex','-1');f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0;background:#050B1A;pointer-events:none';
+  var jalan=false,gagal=setTimeout(function(){if(!jalan&&!ctx.stop){removeEventListener('message',siap);f.remove();lama()}},10000);
+  function siap(e){if(e.source!==f.contentWindow||e.data!=='opn-siap'||ctx.stop)return;jalan=true;clearTimeout(gagal);removeEventListener('message',siap);tm=setTimeout(tutup,7000)}
+  addEventListener('message',siap);
+  el.appendChild(f)}
  document.body.appendChild(el);
- var ctx={stop:false};
- try{(v==='ka'?startKA:startL3)(el.querySelector('canvas'),ctx)}catch(e){}
- function tutup(){if(ctx.stop)return;ctx.stop=true;el.classList.add('out');setTimeout(function(){el.remove()},600)}
  el.addEventListener('pointerdown',tutup);
- setTimeout(tutup,v==='ka'?7000:6000);
+ if(v==='l3'&&adaWebGL())baru();else lama();
 })();
 </script>
 <!-- OPENING:SELESAI -->
