@@ -1603,10 +1603,10 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       { sel: '[data-go="setup"]', judul: 'Pengaturan', isi: 'Ubah profil, templat, tema, dan buka panduan ini lagi.' },
     ],
     baru: [
-      { view: 'home', judul: 'Ada yang baru', isi: 'Beberapa fitur baru siap dipakai. Kita lihat langsung di tempatnya.' },
-      { view: 'home', sel: '[data-new]', judul: 'SPL dan foto otomatis urut', isi: 'Catat lembur tanggal berapa pun, slip SPL dan foto bukti kini tersusun menurut tanggal.' },
-      { view: 'lembur', sel: '[data-rp="open"]', judul: 'Riwayat per periode', isi: 'Ketuk kotak Periode (atau tombol ‹ ›) untuk melihat periode lama. Di dalamnya ada juga cari dokumen dari Drive dan rapikan ke folder Lembur.' },
-      { view: 'setup', sel: '[data-set="opsi-open"]', judul: 'Custom templat', isi: 'Aktifkan TTD user, total hari kerja, dan ketidakhadiran per templat, lengkap dengan contoh tampilan. Berlaku untuk dokumen periode baru.' },
+      { view: 'home', judul: 'Ada yang baru', isi: 'Dua alat baru siap dipakai, plus opening dan masuk Google yang lebih mulus. Kita lihat langsung di tempatnya.' },
+      { view: 'home', sel: '[data-go="kml"]', judul: 'Peta KML/KMZ', isi: 'Buka banyak file atau satu folder KML/KMZ sekaligus. Cari kode ODP, lihat folder, ukur jarak, dan semua file tampil di satu peta.' },
+      { view: 'home', sel: '[data-go="alat"]', judul: 'Alat dokumen', isi: 'Scan dokumen dari kamera lalu simpan jadi PDF, atau konversi file antar PDF, Word, gambar, dan teks.' },
+      { view: 'home', judul: 'Masuk Google otomatis', isi: 'Sesi Google yang habis kini diperpanjang diam-diam saat aplikasi dibuka, jadi tidak perlu menekan Lanjutkan lagi. Opening juga tampil dengan animasi baru.' },
     ],
   };
   const FASE = Object.keys(STEPS);
@@ -1684,7 +1684,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
 
 // Penanda "yang baru": sekali per versi, hanya untuk pengguna lama (panduan awalnya sudah selesai). Status per perangkat.
 (function () {
-  const VERSI = '2026-12-18';
+  const VERSI = '2026-12-29';
   const KEY = 'lembur.baru', TOUR = 'lembur.tour.home';
   function perluBaru(st) {
     try {
