@@ -1824,6 +1824,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
   const I = {
     home: svg('<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
     clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    pin: svg('<path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
     grid: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>', 22, 2),
     back: svg('<path d="M15 6l-6 6 6 6"/>', 22, 2),
@@ -1920,6 +1921,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
       <button class="tile" data-go="uang"><span class="ico" style="background:var(--green);color:var(--on-green)">${I.wallet}</span><span><b>Keuangan</b><span class="s">Saldo, anggaran, tabungan</span></span></button>
       ${cfg && cfg.sheetId ? `<button class="tile" data-go="data"><span class="ico" style="background:var(--blue);color:var(--on-blue)">${I.grid}</span><span><b>Data Sambungan</b><span class="s">${sheet.tabs ? sheet.tabs.length : 18} tab data jaringan</span></span></button>` : ''}
     </div>
+    <button class="tile" data-go="kml" style="flex-direction:row;align-items:center;width:100%"><span class="ico" style="background:var(--blue);color:var(--on-blue)">${I.pin}</span><span><b>Peta KML/KMZ</b><span class="s">Buka file peta, cari kode, ukur jarak</span></span></button>
     <button class="btn" data-new="1">${I.plus} Tambah lembur</button>
     ${last ? `<div class="card"><div style="display:flex;align-items:center;justify-content:space-between"><span class="small" style="font-weight:700">Lembur terakhir</span><span class="pill">Shift ${esc(last.jadwal)}</span></div>
       <div style="font-size:16px;font-weight:800;margin-top:8px">${last.date.getDate()} ${BLN[last.date.getMonth()]} · ${esc(last.mulai)} – ${esc(last.selesai)}</div>
@@ -2933,6 +2935,8 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const r = el && el.getBoundingClientRect();
     return L.tourHtml(tourFase, tourI, r && r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null, window.innerWidth, window.innerHeight);
   }
+  function viewKml() { return '<iframe id="kmlf" src="kml.html?app=1" title="Peta KML/KMZ" allow="geolocation; microphone" style="position:fixed;inset:0;width:100%;height:100%;border:0;z-index:30;background:#1d2329"></iframe>'; }
+  addEventListener('message', (e) => { if (e.data === 'kml-tutup' && view === 'kml') goView('home'); });
   function goView(v) { if (v === 'setup' && cfg) setup = blankSetup({ ...(cfg.profile || {}), template: cfg.template || 'dgm', opsi: cfg.opsi || {}, finlink: finUrl(), doc: 'https://docs.google.com/document/d/' + DOC_ID + '/edit', sheet: cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '' }); view = v; flash = null; if (v === 'lembur') rv = null; sheet.cur = null; sheet.data = null; if (view === 'data') ensureTabs(); render(); scrollTo(0, 0); }
   function render() {
     const fase = view === 'setup' && !cfg ? 'setup' : view === 'home' ? 'home' : '';
@@ -2941,7 +2945,7 @@ select{height:56px;border-radius:18px;border:1px solid var(--line);background:va
     const keep = document.activeElement && document.activeElement.id;
     const sel = keep && document.activeElement.selectionStart;
     $('#app').className = view !== lastView ? 'enter' : ''; lastView = view;
-    $('#app').innerHTML = ({ home: viewHome, lembur: viewLembur, input: viewInput, cetak: viewCetak, data: viewData, setup: viewSetup, login: viewLogin, uang: viewUang, cuti: viewCuti, catat: viewCatat, riwayat: viewRiwayat, target: viewTarget })[view]();
+    $('#app').innerHTML = ({ home: viewHome, lembur: viewLembur, input: viewInput, cetak: viewCetak, data: viewData, setup: viewSetup, login: viewLogin, uang: viewUang, cuti: viewCuti, catat: viewCatat, riwayat: viewRiwayat, target: viewTarget, kml: viewKml })[view]();
     const showNav = ['home', 'lembur', 'data', 'uang', 'cuti', 'riwayat', 'target'].includes(view), curNav = { riwayat: 'uang', target: 'uang' }[view] || view;
     $('#nav').hidden = !showNav;
     document.body.classList.toggle('shownav', showNav); $('#app').dataset.v = view;
