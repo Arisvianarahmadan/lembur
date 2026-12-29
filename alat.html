@@ -50,7 +50,10 @@ body{margin:0;background:#eef1f4}
   </div>
 
   <section id="scan">
-    <label class="drop">Ambil foto atau pilih satu atau beberapa gambar dokumen
+    <label class="drop" id="bukaKamera" for="kamera" style="font-weight:700;border-style:solid">📷 Ambil foto dengan kamera
+      <input id="kamera" type="file" accept="image/*" capture="environment">
+    </label>
+    <label class="drop" style="margin-top:10px">Atau pilih satu atau beberapa gambar dokumen dari galeri
       <input id="cam" type="file" accept="image/*" multiple>
     </label>
     <div id="editor" hidden>
@@ -200,7 +203,7 @@ async function next(msg=''){
   }
   say(msg);
 }
-$('cam').onchange=e=>{
+$('kamera').onchange=$('cam').onchange=e=>{
   const picked=[...e.target.files];e.target.value='';
   if(!picked.length)return;
   const editing=!$('editor').hidden;
