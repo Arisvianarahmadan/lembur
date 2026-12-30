@@ -120,6 +120,14 @@ body{margin:0;background:#111922}
 #dk .targets button:hover{background:var(--card2)}
 #dk .targets button[aria-checked=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--card))}
 
+/* tata letak PDF */
+#dk .og{display:flex;flex-direction:column;gap:6px}
+#dk .og+.og{margin-top:8px}
+#dk .ol{font-size:13px;font-weight:600;color:var(--mute)}
+#dk .seg{display:flex;gap:6px}
+#dk .seg button{flex:1;min-height:44px;padding:0 6px;border:1px solid var(--line);border-radius:12px;background:var(--card2);font-size:13px;font-weight:600}
+#dk .seg button[aria-checked=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--card));color:var(--acc)}
+
 /* bilah bawah */
 #dk .bar{position:sticky;bottom:0;z-index:5;padding:12px 20px calc(16px + env(safe-area-inset-bottom));background:var(--bar);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
 #dk #status{margin:0;color:var(--mute);font-size:13px;overflow-wrap:anywhere}
@@ -228,6 +236,7 @@ body{margin:0;background:#111922}
     </div>
     <p class="empty" id="empty">Hasil scan akan muncul di sini</p>
     <div id="pages"></div>
+    <div class="card" id="pdfOptScan" hidden></div>
   </section>
 
   <section id="conv" hidden>
@@ -241,6 +250,7 @@ body{margin:0;background:#111922}
     <div id="list"></div>
     <h2 id="toH" hidden>Ubah ke</h2>
     <div id="targets" class="targets" role="radiogroup" aria-labelledby="toH" hidden></div>
+    <div class="card" id="pdfOptConv" hidden></div>
     <select id="cOut" hidden aria-hidden="true" tabindex="-1"></select>
   </section>
 </div>
@@ -297,14 +307,42 @@ async function loadImg(blob,max=2400){
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
   x.drawImage(bmp,0,0,c.width,c.height);return c;
 }
-function imagesPdf(canvases){
+// Tata letak PDF dari gambar: kertas, arah, margin, posisi. Gambar selalu dipaskan ke area di dalam margin (diperkecil/diperbesar, rasio tetap).
+const PAPER={a4:[210,297],f4:[215,330],letter:[215.9,279.4]};
+const PDFO=[
+  ['paper','Kertas',[['a4','A4'],['f4','F4'],['letter','Letter']]],
+  ['orient','Arah',[['auto','Otomatis'],['p','Potret'],['l','Lanskap']]],
+  ['margin','Margin',[['0','Tanpa'],['10','10 mm'],['15','15 mm'],['20','20 mm']]],
+  ['ha','Posisi',[['0','Kiri'],['.5','Tengah'],['1','Kanan']]],
+  ['va','Vertikal',[['0','Atas'],['.5','Tengah']]]
+];
+const pdfOpt=(()=>{
+  const d={paper:'a4',orient:'auto',margin:'10',ha:'.5',va:'.5'};
+  try{Object.assign(d,JSON.parse(localStorage.getItem('lemburin.pdf')||'{}'))}catch(e){}
+  return d;
+})();
+function renderPdfOpts(){
+  const h='<h2>Tata letak PDF</h2>'+PDFO.map(([k,l,o])=>`<div class="og"><span class="ol">${l}</span><div class="seg" role="radiogroup" aria-label="${l}">${o.map(([v,t])=>`<button type="button" role="radio" data-k="${k}" data-v="${v}" aria-checked="${pdfOpt[k]===v}">${t}</button>`).join('')}</div></div>`).join('');
+  $('pdfOptScan').innerHTML=$('pdfOptConv').innerHTML=h;
+}
+function syncPdfOpts(){
+  $('pdfOptScan').hidden=$('sOut').value!=='pdf';
+  $('pdfOptConv').hidden=!(files.length&&$('cOut').value==='pdf'&&files.every(f=>['jpg','png','webp'].includes(ext(f))));
+}
+for(const id of ['pdfOptScan','pdfOptConv'])$(id).onclick=e=>{
+  const b=e.target.closest('button[data-k]');if(!b)return;
+  pdfOpt[b.dataset.k]=b.dataset.v;try{localStorage.setItem('lemburin.pdf',JSON.stringify(pdfOpt))}catch(x){}
+  renderPdfOpts();
+};
+function imagesPdf(canvases,o=pdfOpt){
+  const [pw0,ph0]=PAPER[o.paper]||PAPER.a4,m=+o.margin||0,ha=+o.ha,va=+o.va;
   let pdf;
   for(const c of canvases){
-    const o=c.width>c.height?'l':'p';
-    pdf?pdf.addPage('a4',o):pdf=new jspdf.jsPDF({orientation:o,format:'a4'});
-    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
-    const s=Math.min(W/c.width,H/c.height);
-    pdf.addImage(c.toDataURL('image/jpeg',.9),'JPEG',(W-c.width*s)/2,(H-c.height*s)/2,c.width*s,c.height*s);
+    const land=o.orient==='auto'?c.width>c.height:o.orient==='l';
+    const pw=land?Math.max(pw0,ph0):Math.min(pw0,ph0),ph=land?Math.min(pw0,ph0):Math.max(pw0,ph0);
+    pdf?pdf.addPage([pw,ph],land?'l':'p'):pdf=new jspdf.jsPDF({unit:'mm',format:[pw,ph],orientation:land?'l':'p'});
+    const bw=pw-2*m,bh=ph-2*m,s=Math.min(bw/c.width,bh/c.height),iw=c.width*s,ih=c.height*s;
+    pdf.addImage(c.toDataURL('image/jpeg',.9),'JPEG',m+(bw-iw)*ha,m+(bh-ih)*va,iw,ih);
   }
   return pdf.output('blob');
 }
@@ -684,7 +722,7 @@ function pick(list){
 function markTarget(){
   const v=$('cOut').value;
   document.querySelectorAll('#targets button').forEach(b=>b.setAttribute('aria-checked',b.dataset.t===v));
-  $('goL').textContent=v?'Konversi ke '+(LABEL[v]||v.toUpperCase()):'Konversi';
+  $('goL').textContent=v?'Konversi ke '+(LABEL[v]||v.toUpperCase()):'Konversi';syncPdfOpts();
 }
 $('files').onchange=e=>{pick([...e.target.files]);e.target.value=''};
 ['dragenter','dragover'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.add('over')}));
@@ -782,7 +820,8 @@ function openSheet(){
 function closeSheet(){$('scrim').hidden=$('sheet').hidden=true;lastFocus&&lastFocus.focus()}
 $('fmtBtn').onclick=openSheet;$('scrim').onclick=closeSheet;
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden)closeSheet()});
-$('opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;$('sOut').value=b.dataset.k;$('fmtL').textContent=FM[b.dataset.k][0];closeSheet()};
+$('opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;$('sOut').value=b.dataset.k;$('fmtL').textContent=FM[b.dataset.k][0];syncPdfOpts();closeSheet()};
+renderPdfOpts();syncPdfOpts();
 })();
 </script>
 </body>
