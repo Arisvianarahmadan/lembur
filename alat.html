@@ -652,7 +652,8 @@ function scanFrame(){
   }else{stab=0;miss=0;lastQ=null;quad=null;det('Kertas belum terlihat. Dekatkan, luruskan, dan beri cahaya.','no')}
 }
 async function jepret(){
-  if(shotBusy||!stream)return;shotBusy=true;
+  if(shotBusy||!stream||!$('vid').videoWidth)return; // kamera belum siap (mis. baru ganti kualitas)
+  shotBusy=true;
   try{
     const v=$('vid');let cvs=document.createElement('canvas');
     let got=false;
@@ -661,6 +662,7 @@ async function jepret(){
       try{const bm=await createImageBitmap(await new ImageCapture(stream.getVideoTracks()[0]).takePhoto());
         if(Math.abs(bm.width/bm.height-v.videoWidth/v.videoHeight)<.05){cvs.width=bm.width;cvs.height=bm.height;cvs.getContext('2d').drawImage(bm,0,0);got=true}}catch{}
     }
+    if(!got&&(!stream||!v.videoWidth))return; // kamera ditutup saat menunggu foto
     if(!got){cvs.width=v.videoWidth;cvs.height=v.videoHeight;cvs.getContext('2d').drawImage(v,0,0)}
     const k=Math.min(1,3600/Math.max(cvs.width,cvs.height));
     if(k<1){const t=document.createElement('canvas');t.width=Math.round(cvs.width*k);t.height=Math.round(cvs.height*k);t.getContext('2d').drawImage(cvs,0,0,t.width,t.height);cvs=t}
