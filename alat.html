@@ -128,6 +128,38 @@ body{margin:0;background:#111922}
 #dk .seg button{flex:1;min-height:44px;padding:0 6px;border:1px solid var(--line);border-radius:12px;background:var(--card2);font-size:13px;font-weight:600}
 #dk .seg button[aria-checked=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--card));color:var(--acc)}
 
+/* kamera layar penuh */
+#dk #live{position:fixed;inset:0;z-index:30;background:#000;color:#fff;overflow:hidden;touch-action:manipulation}
+#dk .lv-stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:100%;height:100%}
+#dk .lv-stage video,#dk .lv-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#dk .lv-stage canvas{pointer-events:none}
+#dk .lv-top{position:absolute;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 14px 28px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(rgba(0,0,0,.55),transparent)}
+#dk .lv-r{display:flex;gap:10px}
+#dk .lv-ic{min-width:44px;height:44px;border:0;border-radius:999px;background:rgba(20,28,36,.6);color:#fff;display:flex;align-items:center;justify-content:center;gap:6px;padding:0;backdrop-filter:blur(6px)}
+#dk .lv-txt{padding:0 14px;font-size:13px;font-weight:700}
+#dk .lv-txt svg.i{width:18px;height:18px}
+#dk .lv-ic[aria-pressed=true]{background:var(--acc);color:var(--on)}
+#dk .lv-pill{position:absolute;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);margin:0;max-width:calc(100% - 40px);padding:8px 14px 8px 12px;border-radius:999px;background:rgba(20,28,36,.66);font-size:13px;font-weight:600;text-align:center;display:flex;align-items:center;gap:8px;backdrop-filter:blur(6px)}
+#dk .lv-pill::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#fff}
+#dk .lv-pill[data-s=ok]::before{background:#22c55e}
+#dk .lv-pill[data-s=mid]::before{background:#facc15}
+#dk .lv-bot{position:absolute;left:0;right:0;bottom:0;padding:28px 18px calc(22px + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+#dk .lv-shot{width:62px;height:62px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35);transition:transform .1s}
+#dk .lv-shot:active{transform:scale(.9)}
+#dk .lv-chip{min-height:44px;padding:0 14px;border:0;border-radius:999px;background:rgba(20,28,36,.6);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;backdrop-filter:blur(6px)}
+#dk .lv-chip svg.i{width:18px;height:18px}
+#dk .lv-chip b{min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--acc);color:var(--on);font-size:12px;display:grid;place-items:center}
+#dk .lv-qw{position:relative;justify-self:start}
+#dk .lv-done{justify-self:end}
+#dk .lv-q{position:absolute;left:0;bottom:calc(100% + 14px);display:flex;gap:4px;padding:6px;border-radius:20px;background:rgba(20,28,36,.94);transform:translateX(-18px);opacity:0;visibility:hidden;transition:transform .2s ease,opacity .2s ease,visibility .2s}
+#dk .lv-q.on{transform:none;opacity:1;visibility:visible}
+#dk .lv-q button{min-width:84px;min-height:52px;border:0;border-radius:14px;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+#dk .lv-q b{font-size:14px}
+#dk .lv-q span{font-size:11px;color:#b8c4cf}
+#dk .lv-q button[aria-checked=true]{background:var(--acc);color:var(--on)}
+#dk .lv-q button[aria-checked=true] span{color:var(--on)}
+@media(prefers-reduced-motion:reduce){#dk .lv-q,#dk .lv-shot{transition:none}}
+
 /* bilah bawah */
 #dk .bar{position:sticky;bottom:0;z-index:5;padding:12px 20px calc(16px + env(safe-area-inset-bottom));background:var(--bar);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
 #dk #status{margin:0;color:var(--mute);font-size:13px;overflow-wrap:anywhere}
@@ -171,6 +203,7 @@ body{margin:0;background:#111922}
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 20h14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
 </svg>
 
@@ -193,17 +226,31 @@ body{margin:0;background:#111922}
       <b>Mulai scan</b>
       <span>Kertas terdeteksi otomatis</span>
     </button>
-    <div id="live" hidden>
-      <div class="vwrap"><video id="vid" autoplay playsinline muted></video><canvas id="ov"></canvas></div>
-      <p id="deteksi" aria-live="polite">Arahkan kamera ke kertas.</p>
-      <div class="row">
-        <select id="kualitas" aria-label="Kualitas foto">
-          <option value="std">Kualitas: Standar (cepat)</option><option value="tinggi" selected>Kualitas: Tinggi</option><option value="maks">Kualitas: Maksimal</option>
-        </select>
-        <label class="chk"><input type="checkbox" id="oto"> Foto otomatis saat stabil</label>
-        <button id="senter" hidden><svg class="i"><use href="#i-bolt"/></svg>Senter</button>
+    <div id="live" hidden role="dialog" aria-modal="true" aria-label="Kamera scan">
+      <div class="lv-stage" id="stage"><video id="vid" autoplay playsinline muted></video><canvas id="ov"></canvas></div>
+      <div class="lv-top">
+        <button id="tutupLive" class="lv-ic" aria-label="Tutup kamera"><svg class="i"><use href="#i-x"/></svg></button>
+        <div class="lv-r">
+          <button id="oto" class="lv-ic lv-txt" aria-pressed="false" aria-label="Foto otomatis saat stabil"><svg class="i"><use href="#i-scan"/></svg>Auto</button>
+          <button id="senter" class="lv-ic" aria-pressed="false" aria-label="Senter" hidden><svg class="i"><use href="#i-bolt"/></svg></button>
+        </div>
       </div>
-      <div class="row"><button id="jepret" class="p grow"><svg class="i"><use href="#i-camera"/></svg>Ambil foto</button><button id="tutupLive">Tutup kamera</button></div>
+      <p id="deteksi" class="lv-pill" aria-live="polite">Arahkan kamera ke kertas.</p>
+      <div class="lv-bot">
+        <div class="lv-qw">
+          <div id="qOpts" class="lv-q" role="radiogroup" aria-label="Kualitas foto">
+            <button type="button" role="radio" data-q="std" aria-checked="false"><b>Standar</b><span>Cepat</span></button>
+            <button type="button" role="radio" data-q="tinggi" aria-checked="true"><b>Tinggi</b><span>Seimbang</span></button>
+            <button type="button" role="radio" data-q="maks" aria-checked="false"><b>Maksimal</b><span>Paling tajam</span></button>
+          </div>
+          <button id="qBtn" class="lv-chip" aria-expanded="false" aria-controls="qOpts" aria-label="Kualitas foto"><svg class="i"><use href="#i-sliders"/></svg><span id="qL">Tinggi</span></button>
+        </div>
+        <button id="jepret" class="lv-shot" aria-label="Ambil foto"></button>
+        <button id="selesai" class="lv-chip lv-done" hidden>Selesai<b id="lvN">0</b></button>
+      </div>
+      <select id="kualitas" hidden aria-hidden="true" tabindex="-1">
+        <option value="std">Standar</option><option value="tinggi" selected>Tinggi</option><option value="maks">Maksimal</option>
+      </select>
     </div>
 
     <div class="tiles">
@@ -560,7 +607,7 @@ function enhance(c,level){
 }
 
 /* ---------- Kamera langsung ---------- */
-let stream=null,loopT=0,stab=0,miss=0,lastQ=null,quad=null,shotBusy=false,torchOn=false;
+let liveSession=false,stream=null,loopT=0,stab=0,miss=0,lastQ=null,quad=null,shotBusy=false,torchOn=false;
 const VQ={std:[1280,720],tinggi:[1920,1080],maks:[4096,2160]};
 async function startLive(){
   stopLive(true);
@@ -573,14 +620,14 @@ async function startLive(){
   const tr=stream.getVideoTracks()[0];
   try{await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
   const caps=tr.getCapabilities?tr.getCapabilities():{};$('senter').hidden=!caps.torch;torchOn=false;
-  $('vid').srcObject=stream;$('live').hidden=false;$('kameraLive').hidden=true;say('');
+  $('vid').srcObject=stream;$('live').hidden=false;$('kameraLive').hidden=true;say('');document.body.style.overflow='hidden';
   clearInterval(loopT);loopT=setInterval(scanFrame,220);
 }
 function stopLive(keepUi){
   clearInterval(loopT);
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
   $('vid').srcObject=null;stab=0;miss=0;lastQ=null;quad=null;
-  if(!keepUi){$('live').hidden=true;$('kameraLive').hidden=false}
+  if(!keepUi){$('live').hidden=true;$('kameraLive').hidden=false;document.body.style.overflow='';setQ(false)}
 }
 const smallOf=(el,w,h,m=240)=>{const c=document.createElement('canvas'),k=m/Math.max(w,h);c.width=Math.round(w*k);c.height=Math.round(h*k);const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,0,0,c.width,c.height);return x.getImageData(0,0,c.width,c.height)};
 function scanFrame(){
@@ -597,9 +644,9 @@ function scanFrame(){
     const good=stab>=5;
     o.strokeStyle=o.fillStyle=good?'#22c55e':'#facc15';o.lineWidth=4;o.beginPath();
     q.forEach((p,i)=>{const X=p[0]*ov.width/vw,Y=p[1]*ov.height/vh;i?o.lineTo(X,Y):o.moveTo(X,Y)});o.closePath();o.stroke();o.globalAlpha=.15;o.fill();o.globalAlpha=1;
-    $('deteksi').textContent=good?'Kertas terdeteksi dan stabil. Siap difoto.':'Kertas terdeteksi, tahan sebentar.';
-    if(good&&$('oto').checked&&stab>=8)jepret();
-  }else{stab=0;miss=0;lastQ=null;quad=null;$('deteksi').textContent='Kertas belum terlihat. Dekatkan, luruskan, dan beri cahaya.'}
+    det(good?'Kertas terdeteksi dan stabil. Siap difoto.':'Kertas terdeteksi, tahan sebentar.',good?'ok':'mid');
+    if(good&&$('oto').getAttribute('aria-pressed')==='true'&&stab>=8)jepret();
+  }else{stab=0;miss=0;lastQ=null;quad=null;det('Kertas belum terlihat. Dekatkan, luruskan, dan beri cahaya.','no')}
 }
 async function jepret(){
   if(shotBusy||!stream)return;shotBusy=true;
@@ -614,8 +661,8 @@ async function jepret(){
     if(!got){cvs.width=v.videoWidth;cvs.height=v.videoHeight;cvs.getContext('2d').drawImage(v,0,0)}
     const k=Math.min(1,3600/Math.max(cvs.width,cvs.height));
     if(k<1){const t=document.createElement('canvas');t.width=Math.round(cvs.width*k);t.height=Math.round(cvs.height*k);t.getContext('2d').drawImage(cvs,0,0,t.width,t.height);cvs=t}
-    stopLive();
-    src=cvs;$('editor').hidden=false;reset();
+    stopLive();if(navigator.vibrate)navigator.vibrate(30);
+    src=cvs;$('editor').hidden=false;reset();$('editor').scrollIntoView({block:'start'});
     const q=detectQuad(smallOf(cvs,cvs.width,cvs.height,400),cvs.width,cvs.height,400);
     if(q){pts=q;draw()}
     say(q?'Sudut kertas terdeteksi otomatis. Geser titik bila perlu.':'Kertas tidak terdeteksi, atur sudut secara manual.');
@@ -623,11 +670,30 @@ async function jepret(){
 }
 // untuk pengujian otomatis
 Object.assign(window,{detectQuad,enhance});Object.defineProperty(window,'__alat',{value:{get src(){return src},get pts(){return pts}}});
-$('kameraLive').onclick=startLive;
-$('tutupLive').onclick=()=>stopLive();
+$('kameraLive').onclick=()=>{liveSession=true;startLive()};
+$('tutupLive').onclick=$('selesai').onclick=()=>{liveSession=false;stopLive()};
 $('jepret').onclick=jepret;
-$('kualitas').onchange=()=>{if(stream)startLive()};
-$('senter').onclick=async()=>{torchOn=!torchOn;try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]})}catch{}};
+$('senter').onclick=async()=>{torchOn=!torchOn;$('senter').setAttribute('aria-pressed',torchOn);try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]})}catch{}};
+const det=(t,st)=>{$('deteksi').textContent=t;$('deteksi').dataset.s=st};
+// layar penuh: bingkai video dipaskan ke layar (tanpa terpotong), garis deteksi ikut ukurannya
+function fitStage(){
+  const v=$('vid');if(!v.videoWidth)return;
+  const k=Math.min(innerWidth/v.videoWidth,innerHeight/v.videoHeight),st=$('stage');
+  st.style.width=Math.round(v.videoWidth*k)+'px';st.style.height=Math.round(v.videoHeight*k)+'px';
+}
+$('vid').onloadedmetadata=fitStage;addEventListener('resize',fitStage);
+// pilihan kualitas: tombol yang menggeser panel masuk/keluar; pilihan dan Auto diingat di perangkat
+const camPref=(()=>{const d={q:'tinggi',auto:false};try{Object.assign(d,JSON.parse(localStorage.getItem('lemburin.cam')||'{}'))}catch(e){}return d})();
+const saveCam=()=>{try{localStorage.setItem('lemburin.cam',JSON.stringify(camPref))}catch(e){}};
+const QL={std:'Standar',tinggi:'Tinggi',maks:'Maksimal'};
+function setQ(open){$('qOpts').classList.toggle('on',open);$('qBtn').setAttribute('aria-expanded',open)}
+function showQ(){$('qL').textContent=QL[camPref.q];$('kualitas').value=camPref.q;document.querySelectorAll('#qOpts button').forEach(b=>b.setAttribute('aria-checked',b.dataset.q===camPref.q))}
+$('qBtn').onclick=()=>setQ(!$('qOpts').classList.contains('on'));
+$('qOpts').onclick=e=>{const b=e.target.closest('button');if(!b)return;camPref.q=b.dataset.q;saveCam();showQ();setQ(false);if(stream)startLive()};
+$('stage').onclick=()=>setQ(false);
+$('oto').onclick=()=>{camPref.auto=!camPref.auto;saveCam();$('oto').setAttribute('aria-pressed',camPref.auto)};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('live').hidden){liveSession=false;stopLive()}});
+showQ();$('oto').setAttribute('aria-pressed',camPref.auto);
 addEventListener('pagehide',()=>stopLive());
 $('rot').onclick=()=>{
   const c=document.createElement('canvas');c.width=src.height;c.height=src.width;
@@ -677,9 +743,9 @@ function showPages(){
     b.onclick=()=>{pages.splice(i,1);showPages()};return b;
   }));
   $('save').disabled=!pages.length;
-  $('count').textContent=`Halaman (${pages.length})`;$('empty').hidden=!!pages.length;
+  $('count').textContent=`Halaman (${pages.length})`;$('lvN').textContent=pages.length;$('selesai').hidden=!pages.length;$('empty').hidden=!!pages.length;
 }
-$('add').onclick=()=>{pages.push(warp());$('editor').hidden=true;showPages();next('Halaman ditambahkan. ')};
+$('add').onclick=()=>{pages.push(warp());$('editor').hidden=true;showPages();next('Halaman ditambahkan. ');if(liveSession&&$('editor').hidden)startLive()};
 $('clear').onclick=()=>{pages=[];queue=[];$('editor').hidden=true;showPages();say('')};
 $('save').onclick=()=>run($('save'),async()=>{
   if(!$('editor').hidden||queue.length)throw new Error('Masih ada foto yang belum ditambahkan. Ketuk "Tambah halaman" dulu.');
