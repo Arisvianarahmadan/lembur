@@ -2,17 +2,23 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Alat dokumen - LEMBURIN</title>
 <!--
 CATATAN INTEGRASI (untuk Claude / developer):
 - Semua proses berjalan di browser; file pengguna tidak diunggah ke server.
 - UI ada di dalam #dk, CSS diawali #dk, JS dalam IIFE: bisa dipindah jadi komponen/route.
+- Tampilan: gelap bergaya LEMBURIN (aksen teal), otomatis terang bila perangkat memakai mode terang.
+  Warna ada di variabel CSS #dk (--acc, --card, dst). Pilihan format hasil memakai lembar bawah (#sheet);
+  <select id="sOut"> dan <select id="cOut"> tetap ada (tersembunyi) sebagai sumber nilai untuk JS.
 - Library dimuat dari CDN; di proyek ber-bundler ganti dengan paket npm:
   jspdf, pdfjs-dist@3, mammoth, jszip, docx@8, tesseract.js@5, html2canvas.
 - OCR mengunduh data bahasa (ind+eng) saat pertama dipakai (butuh internet).
 - Batasan: .doc lama tidak didukung; PDF→DOCX hanya teks (tata letak tidak dipertahankan).
 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
@@ -21,37 +27,164 @@ CATATAN INTEGRASI (untuk Claude / developer):
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <style>
-:root{color-scheme:light dark}
-body{margin:0;background:#eef1f4}
-#dk{--bg:#eef1f4;--card:#fff;--ink:#17222d;--mute:#5b6b7a;--line:#cbd4dc;--acc:#0b6e69;--on:#fff;font:16px/1.5 system-ui,sans-serif;color:var(--ink);max-width:720px;margin:auto;padding:16px}
-@media(prefers-color-scheme:dark){body{background:#131a21}#dk{--bg:#131a21;--card:#1c2630;--ink:#e8eef3;--mute:#9dadbb;--line:#35434f;--acc:#4cc2b9;--on:#08201e}}
+:root{color-scheme:dark light}
+body{margin:0;background:#111922}
+#dk{--bg:#111922;--bar:#0e151c;--card:#19232d;--card2:#222f3b;--line:#2a3743;--dash:#3f5161;--ink:#f2f6f9;--mute:#9aa8b5;--faint:#6b7a88;--acc:#5ed0c5;--on:#0c2a27;
+  font:15px/1.4 'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg);max-width:520px;min-height:100dvh;margin:auto;display:flex;flex-direction:column}
+@media(prefers-color-scheme:light){body{background:#eef1f4}#dk{--bg:#eef1f4;--bar:#fff;--card:#fff;--card2:#e4eaef;--line:#cbd4dc;--dash:#9fb0be;--ink:#17222d;--mute:#4f5f6e;--faint:#7d8c99;--acc:#0b6e69;--on:#fff}}
 #dk *{box-sizing:border-box}
-#dk h1{font-size:1.5rem;margin:8px 0 16px}
-#dk button,#dk select{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-#dk button.p,#dk button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
-#dk button:disabled{opacity:.5}
-#dk .row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
-#dk .drop{display:block;border:2px dashed var(--line);border-radius:12px;background:var(--card);padding:24px;text-align:center;cursor:pointer}
-#dk .drop:focus-within{outline:3px solid var(--acc)}
-#dk .vwrap{position:relative;border-radius:12px;overflow:hidden;background:#000;margin:10px 0}#dk .vwrap video{width:100%;height:auto;display:block}#dk .vwrap canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#dk input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
-#dk canvas#crop{max-width:100%;touch-action:none;display:block;margin:auto}
-#dk #pages img{height:110px;border:1px solid var(--line);border-radius:4px}
-#dk #status{color:var(--mute);min-height:1.5em;overflow-wrap:anywhere}
 #dk [hidden]{display:none!important}
+#dk svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#dk button,#dk select{font:inherit;color:inherit;cursor:pointer}
+#dk button:focus-visible,#dk select:focus-visible,#dk a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#dk .main{flex:1;padding:16px 20px 24px;display:flex;flex-direction:column;gap:16px}
+#dk section{display:flex;flex-direction:column;gap:16px}
+#dk .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#dk .row>.grow{flex:1}
+
+/* header */
+#dk .top{display:flex;align-items:center;gap:14px}
+#dk .back{width:48px;height:48px;border-radius:14px;background:var(--card);color:var(--ink);display:grid;place-items:center;text-decoration:none}
+#dk .back:hover{background:var(--card2)}
+#dk .brand{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--mute);text-transform:uppercase}
+#dk h1{margin:4px 0 0;font-size:28px;line-height:1.2;font-weight:700;letter-spacing:-.01em;max-width:11em}
+#dk h2{margin:0;font-size:15px;font-weight:700}
+
+/* tab */
+#dk .tabs{display:flex;gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+#dk .tabs button{flex:1;min-height:48px;border:0;border-radius:12px;background:transparent;color:var(--mute);font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+#dk .tabs svg.i{width:18px;height:18px}
+#dk .tabs button[aria-pressed=true]{background:var(--card2);color:var(--acc);font-weight:700}
+
+/* tombol umum */
+#dk .hero{width:100%;min-height:168px;border:0;border-radius:24px;background:var(--acc);color:var(--on);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:20px}
+#dk .hero svg.i{width:40px;height:40px;margin-bottom:10px;stroke-width:1.9}
+#dk .hero b{font-size:19px;font-weight:700}
+#dk .hero span{font-size:14px;font-weight:500}
+#dk .hero:hover,#dk .p:hover:not(:disabled){filter:brightness(1.06)}
+#dk .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#dk .tile{position:relative;min-height:124px;padding:16px;border:1px solid var(--line);border-radius:20px;background:var(--card);display:flex;flex-direction:column;gap:2px;cursor:pointer}
+#dk .tile:hover{background:var(--card2)}
+#dk .tile:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+#dk .tile svg.i{color:var(--acc);margin-bottom:14px}
+#dk .tile b{font-size:16px;font-weight:700}
+#dk .tile span{font-size:13px;color:var(--mute)}
+#dk input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#dk .btn,#dk .row button,#dk .row select{min-height:48px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:inline-flex;align-items:center;gap:8px;font-weight:600}
+#dk .row select{padding-right:10px;font-weight:500}
+#dk .p{background:var(--acc)!important;border-color:var(--acc)!important;color:var(--on)!important;font-weight:700}
+#dk .chk{min-height:48px;display:inline-flex;align-items:center;gap:8px;color:var(--mute);font-size:14px}
+#dk .chk input{width:20px;height:20px;accent-color:var(--acc)}
+#dk .link{min-height:44px;padding:0 4px;border:0;background:none;color:var(--mute);font-size:14px;font-weight:500}
+#dk .link:hover{color:var(--ink)}
+
+/* kamera & editor */
+#dk .vwrap{position:relative;border-radius:20px;overflow:hidden;background:#000}
+#dk .vwrap video{width:100%;height:auto;display:block}
+#dk .vwrap canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#dk #deteksi{margin:0;color:var(--mute);font-size:14px}
+#dk .card{padding:16px;border:1px solid var(--line);border-radius:20px;background:var(--card);display:flex;flex-direction:column;gap:12px}
+#dk .card p{margin:0;color:var(--mute);font-size:14px}
+#dk canvas#crop{max-width:100%;touch-action:none;display:block;margin:auto;border-radius:12px}
+
+/* halaman hasil scan */
+#dk .pages-head{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+#dk .empty{margin:0;padding:26px 16px;border:1.5px dashed var(--dash);border-radius:16px;text-align:center;color:var(--mute);font-size:14px}
+#dk #pages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#dk #pages button{position:relative;padding:0;border:0;border-radius:12px;background:var(--card2);aspect-ratio:3/4}
+#dk #pages img{width:100%;height:100%;object-fit:cover;border-radius:12px;display:block}
+#dk #pages .n{position:absolute;left:8px;bottom:8px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:rgba(14,21,28,.85);color:#f2f6f9;font-size:12px;font-weight:700;display:grid;place-items:center}
+#dk #pages .x{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:999px;background:rgba(14,21,28,.85);color:#f2f6f9;display:grid;place-items:center}
+#dk #pages .x svg.i{width:14px;height:14px;stroke-width:2.2}
+
+/* konversi */
+#dk .drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:260px;padding:20px;position:relative;border:1.5px solid var(--line);border-radius:24px;background:var(--card);text-align:center;cursor:pointer}
+#dk .drop:hover,#dk .drop.over{background:var(--card2);border-color:var(--acc)}
+#dk .drop:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+#dk .drop svg.i{width:36px;height:36px;color:var(--acc);margin-bottom:10px}
+#dk .drop b{font-size:18px;font-weight:700}
+#dk .drop span{font-size:13px;color:var(--mute)}
+#dk .hint{margin:0;text-align:center;font-size:14px;color:var(--mute)}
+#dk #list{display:flex;flex-direction:column;gap:10px}
+#dk .file{display:flex;align-items:center;gap:14px;padding:12px 6px 12px 18px;border-radius:20px;background:var(--card)}
+#dk .file svg.fi{width:30px;height:30px;color:var(--acc)}
+#dk .file div{flex:1;min-width:0}
+#dk .file b{display:block;font-size:16px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dk .file span{font-size:13px;color:var(--mute)}
+#dk .file .x{width:44px;height:44px;border:0;background:none;color:var(--mute);display:grid;place-items:center}
+#dk .file .x:hover{color:var(--ink)}
+#dk #toH{margin-top:8px}
+#dk .targets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#dk .targets button{min-height:92px;border:2px solid transparent;border-radius:20px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:15px;font-weight:700}
+#dk .targets svg.i{color:var(--acc)}
+#dk .targets button:hover{background:var(--card2)}
+#dk .targets button[aria-checked=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--card))}
+
+/* bilah bawah */
+#dk .bar{position:sticky;bottom:0;z-index:5;padding:12px 20px calc(16px + env(safe-area-inset-bottom));background:var(--bar);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+#dk #status{margin:0;color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+#dk #status:empty{display:none}
+#dk .barrow{display:flex;gap:12px}
+#dk .fmt{height:56px;padding:0 18px;border:0;border-radius:16px;background:var(--card2);display:flex;align-items:center;gap:10px;font-weight:700}
+#dk .fmt svg.i{width:20px;height:20px}
+#dk .fmt svg.i:last-child{width:18px;height:18px;color:var(--mute)}
+#dk .go{flex:1;height:56px;border:0;border-radius:16px;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px}
+#dk .go:disabled{background:var(--card2)!important;color:var(--faint)!important;cursor:not-allowed}
+
+/* lembar pilih format */
+#dk .scrim{position:fixed;inset:0;background:rgba(4,8,12,.62);z-index:10}
+#dk .sheet{position:fixed;left:0;right:0;bottom:0;z-index:11;max-width:520px;margin:0 auto;padding:12px 16px calc(20px + env(safe-area-inset-bottom));background:var(--card);border-radius:28px 28px 0 0;border-top:1px solid var(--line);animation:dkup .22s ease-out}
+@keyframes dkup{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+#dk .grab{width:40px;height:4px;border-radius:2px;background:var(--dash);margin:0 auto 14px}
+#dk .sheet h2{margin:0 8px 8px;font-size:18px}
+#dk .opt{width:100%;min-height:64px;padding:8px 12px;border:0;border-radius:16px;background:none;text-align:left;display:flex;align-items:center;gap:16px}
+#dk .opt:hover{background:var(--card2)}
+#dk .opt svg.i{color:var(--acc)}
+#dk .opt .t{flex:1}
+#dk .opt b{display:block;font-size:16px;font-weight:700}
+#dk .opt .t span{font-size:13px;color:var(--mute)}
+#dk .opt .ck{visibility:hidden}
+#dk .opt[aria-checked=true]{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+#dk .opt[aria-checked=true] .ck{visibility:visible}
+@media(prefers-reduced-motion:reduce){#dk .sheet{animation:none}}
 </style>
 </head>
 <body>
-<button id="kembali" hidden style="position:sticky;top:0;z-index:5;display:block;width:100%;padding:14px 16px;border:0;border-bottom:1px solid #0002;background:#fff;color:#a4262c;font:700 15px system-ui,sans-serif;text-align:left;cursor:pointer">← Kembali ke LEMBURIN</button>
-<main id="dk">
-  <h1>Scan &amp; Konversi Dokumen</h1>
-  <div class="row">
-    <button id="tScan" aria-pressed="true">Scan dokumen</button>
-    <button id="tConv" aria-pressed="false">Konversi file</button>
+<div id="dk">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 12h8"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h1.5l1.2-1.6A1 1 0 0 1 9.5 4h5a1 1 0 0 1 .8.4L16.5 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="M21 15l-4.5-4.5L6 21"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 20h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+</svg>
+
+<div class="main">
+  <div class="top">
+    <a id="kembali" class="back" href="/" aria-label="Kembali ke LEMBURIN"><svg class="i"><use href="#i-back"/></svg></a>
+    <span class="brand">Lemburin</span>
+  </div>
+
+  <h1>Scan &amp; konversi dokumen</h1>
+
+  <div class="tabs" role="group" aria-label="Mode">
+    <button id="tScan" aria-pressed="true"><svg class="i"><use href="#i-scan"/></svg>Scan dokumen</button>
+    <button id="tConv" aria-pressed="false"><svg class="i"><use href="#i-swap"/></svg>Konversi file</button>
   </div>
 
   <section id="scan">
-    <button id="kameraLive" class="p" style="width:100%;padding:16px;font-size:16px">📷 Kamera langsung (deteksi kertas otomatis)</button>
+    <button id="kameraLive" class="hero">
+      <svg class="i"><use href="#i-scan"/></svg>
+      <b>Mulai scan</b>
+      <span>Kertas terdeteksi otomatis</span>
+    </button>
     <div id="live" hidden>
       <div class="vwrap"><video id="vid" autoplay playsinline muted></video><canvas id="ov"></canvas></div>
       <p id="deteksi" aria-live="polite">Arahkan kamera ke kertas.</p>
@@ -59,18 +192,22 @@ body{margin:0;background:#eef1f4}
         <select id="kualitas" aria-label="Kualitas foto">
           <option value="std">Kualitas: Standar (cepat)</option><option value="tinggi" selected>Kualitas: Tinggi</option><option value="maks">Kualitas: Maksimal</option>
         </select>
-        <label><input type="checkbox" id="oto"> Foto otomatis saat stabil</label>
-        <button id="senter" hidden>🔦 Senter</button>
+        <label class="chk"><input type="checkbox" id="oto"> Foto otomatis saat stabil</label>
+        <button id="senter" hidden><svg class="i"><use href="#i-bolt"/></svg>Senter</button>
       </div>
-      <div class="row"><button id="jepret" class="p">Ambil foto</button><button id="tutupLive">Tutup kamera</button></div>
+      <div class="row"><button id="jepret" class="p grow"><svg class="i"><use href="#i-camera"/></svg>Ambil foto</button><button id="tutupLive">Tutup kamera</button></div>
     </div>
-    <label class="drop" id="bukaKamera" for="kamera" style="margin-top:10px">Atau foto lewat aplikasi kamera bawaan HP
-      <input id="kamera" type="file" accept="image/*" capture="environment">
-    </label>
-    <label class="drop" style="margin-top:10px">Atau pilih satu atau beberapa gambar dokumen dari galeri
-      <input id="cam" type="file" accept="image/*" multiple>
-    </label>
-    <div id="editor" hidden>
+
+    <div class="tiles">
+      <label class="tile" id="bukaKamera"><svg class="i"><use href="#i-camera"/></svg><b>Kamera HP</b><span>Foto seperti biasa</span>
+        <input id="kamera" type="file" accept="image/*" capture="environment">
+      </label>
+      <label class="tile"><svg class="i"><use href="#i-image"/></svg><b>Galeri</b><span>Pilih satu atau lebih</span>
+        <input id="cam" type="file" accept="image/*" multiple>
+      </label>
+    </div>
+
+    <div id="editor" class="card" hidden>
       <p>Geser 4 titik ke sudut kertas.</p>
       <canvas id="crop"></canvas>
       <div class="row">
@@ -81,42 +218,65 @@ body{margin:0;background:#eef1f4}
           <option value="0">Tanpa peningkatan</option><option value="1">Peningkatan sedang</option><option value="2" selected>Peningkatan kuat</option>
         </select>
         <button id="rot">Putar</button>
-        <button id="add" class="p">Tambah halaman</button>
+        <button id="add" class="p grow">Tambah halaman</button>
       </div>
     </div>
-    <div class="row" id="pages"></div>
-    <div class="row">
-      <select id="sOut" aria-label="Format hasil">
-        <option value="pdf">PDF</option><option value="jpg">JPG</option><option value="png">PNG</option>
-        <option value="docx">Word (teks, OCR)</option><option value="txt">TXT (OCR)</option>
-      </select>
-      <button id="save" class="p" disabled>Unduh hasil</button>
-      <button id="clear">Hapus semua</button>
+
+    <div class="pages-head">
+      <h2 id="count">Halaman (0)</h2>
+      <button id="clear" class="link">Hapus semua</button>
     </div>
+    <p class="empty" id="empty">Hasil scan akan muncul di sini</p>
+    <div id="pages"></div>
   </section>
 
   <section id="conv" hidden>
-    <label class="drop">Pilih file (PDF, DOCX, JPG, PNG, WEBP, TXT)
+    <label class="drop" id="drop">
+      <svg class="i"><use href="#i-up"/></svg>
+      <b>Pilih file</b>
+      <span>PDF, DOCX, JPG, PNG, WEBP, TXT</span>
       <input id="files" type="file" multiple accept=".pdf,.docx,.jpg,.jpeg,.png,.webp,.txt">
     </label>
-    <p id="list"></p>
-    <div class="row">
-      <label for="cOut">Ubah ke</label>
-      <select id="cOut"></select>
-      <button id="go" class="p" disabled>Konversi</button>
-    </div>
+    <p class="hint" id="hint">Pilihan format muncul setelah file dipilih</p>
+    <div id="list"></div>
+    <h2 id="toH" hidden>Ubah ke</h2>
+    <div id="targets" class="targets" role="radiogroup" aria-labelledby="toH" hidden></div>
+    <select id="cOut" hidden aria-hidden="true" tabindex="-1"></select>
   </section>
+</div>
+
+<div class="bar">
   <p id="status" role="status"></p>
-</main>
+  <div class="barrow" id="barScan">
+    <button id="fmtBtn" class="fmt" aria-haspopup="dialog" aria-label="Format hasil"><svg class="i"><use href="#i-file"/></svg><span id="fmtL">PDF</span><svg class="i"><use href="#i-down"/></svg></button>
+    <button id="save" class="go p" disabled><svg class="i"><use href="#i-dl"/></svg>Unduh hasil</button>
+    <select id="sOut" hidden aria-hidden="true" tabindex="-1">
+      <option value="pdf">PDF</option><option value="jpg">JPG</option><option value="png">PNG</option>
+      <option value="docx">Word (teks, OCR)</option><option value="txt">TXT (OCR)</option>
+    </select>
+  </div>
+  <div class="barrow" id="barConv" hidden>
+    <button id="go" class="go p" disabled><svg class="i"><use href="#i-swap"/></svg><span id="goL">Konversi</span></button>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetH" hidden>
+  <div class="grab"></div>
+  <h2 id="sheetH">Simpan sebagai</h2>
+  <div id="opts" role="radiogroup" aria-labelledby="sheetH"></div>
+</div>
+</div>
 
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
-if(/[?&]app=1/.test(location.search)&&parent!==window){const k=document.getElementById('kembali');k.hidden=false;k.onclick=()=>parent.postMessage('alat-tutup','*')}
+if(/[?&]app=1/.test(location.search)&&parent!==window){const k=document.getElementById('kembali');k.onclick=e=>{e.preventDefault();parent.postMessage('alat-tutup','*')}}
 pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const say=t=>$('status').textContent=t;
 
 /* ---------- Util ---------- */
+const kb=n=>n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
 const base=n=>n.replace(/\.[^.]+$/,'');
 const ext=f=>f.name.split('.').pop().toLowerCase().replace('jpeg','jpg');
 function download(blob,name){
@@ -179,7 +339,7 @@ async function run(btn,fn){
 
 /* ---------- Tab ---------- */
 function tab(scan){
-  $('scan').hidden=!scan;$('conv').hidden=scan;
+  $('scan').hidden=!scan;$('conv').hidden=scan;$('barScan').hidden=!scan;$('barConv').hidden=scan;
   $('tScan').setAttribute('aria-pressed',scan);$('tConv').setAttribute('aria-pressed',!scan);say('');
 }
 $('tScan').onclick=()=>tab(true);$('tConv').onclick=()=>tab(false);
@@ -406,12 +566,15 @@ function warp(){
 }
 function showPages(){
   $('pages').replaceChildren(...pages.map((c,i)=>{
-    const b=document.createElement('button'),im=new Image();
+    const b=document.createElement('button'),im=new Image(),n=document.createElement('span'),x=document.createElement('span');
     im.src=c.toDataURL('image/jpeg',.5);im.alt='Halaman '+(i+1);
-    b.title='Ketuk untuk menghapus';b.append(im);
+    b.title='Ketuk untuk menghapus';b.setAttribute('aria-label','Hapus halaman '+(i+1));
+    n.className='n';n.textContent=i+1;x.className='x';x.innerHTML='<svg class="i"><use href="#i-x"/></svg>';
+    b.append(im,n,x);
     b.onclick=()=>{pages.splice(i,1);showPages()};return b;
   }));
   $('save').disabled=!pages.length;
+  $('count').textContent=`Halaman (${pages.length})`;$('empty').hidden=!!pages.length;
 }
 $('add').onclick=()=>{pages.push(warp());$('editor').hidden=true;showPages();next('Halaman ditambahkan. ')};
 $('clear').onclick=()=>{pages=[];queue=[];$('editor').hidden=true;showPages();say('')};
@@ -427,17 +590,41 @@ $('save').onclick=()=>run($('save'),async()=>{
 /* ---------- Konverter ---------- */
 const TARGETS={jpg:['png','webp','pdf','docx','txt'],png:['jpg','webp','pdf','docx','txt'],webp:['jpg','png','pdf','docx','txt'],
   pdf:['docx','jpg','png','txt'],docx:['pdf','txt','html'],txt:['pdf','docx']};
-const LABEL={docx:'Word (DOCX)'};
+const LABEL={docx:'Word'};
+const ICON={jpg:'i-image',png:'i-image',webp:'i-image',txt:'i-scan'};
 let files=[];
-$('files').onchange=e=>{
-  files=[...e.target.files];
-  $('list').textContent=files.map(f=>f.name).join(', ');
+function pick(list){
+  files=list;
+  $('list').replaceChildren(...files.map((f,i)=>{
+    const d=document.createElement('div');d.className='file';
+    d.innerHTML='<svg class="i fi"><use href="#i-file"/></svg><div><b></b><span></span></div><button type="button" class="x"><svg class="i"><use href="#i-x"/></svg></button>';
+    d.querySelector('b').textContent=f.name;d.querySelector('span').textContent=kb(f.size);
+    const x=d.querySelector('.x');x.setAttribute('aria-label','Hapus '+f.name);x.onclick=()=>pick(files.filter((_,j)=>j!==i));
+    return d;
+  }));
+  $('drop').hidden=$('hint').hidden=!!files.length;
   // hanya tampilkan format yang berlaku untuk semua file terpilih
-  const common=files.map(f=>TARGETS[ext(f)]||[]).reduce((a,b)=>a.filter(t=>b.includes(t)),['pdf','docx','jpg','png','webp','txt','html']);
+  const common=!files.length?[]:files.map(f=>TARGETS[ext(f)]||[]).reduce((a,b)=>a.filter(t=>b.includes(t)),['pdf','docx','jpg','png','webp','txt','html']);
   $('cOut').replaceChildren(...common.map(t=>new Option(LABEL[t]||t.toUpperCase(),t)));
-  $('go').disabled=!common.length;
+  $('cOut').value=common.includes('pdf')?'pdf':(common[0]||'');
+  $('targets').replaceChildren(...common.map(t=>{
+    const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.dataset.t=t;
+    b.innerHTML=`<svg class="i"><use href="#${ICON[t]||'i-file'}"/></svg>`;b.append(LABEL[t]||t.toUpperCase());
+    b.onclick=()=>{$('cOut').value=t;markTarget()};return b;
+  }));
+  $('toH').hidden=$('targets').hidden=!common.length;
+  $('go').disabled=!common.length;markTarget();
   say(files.length&&!common.length?'Jenis file ini tidak bisa dikonversi bersamaan. Pilih yang sejenis.':'');
-};
+}
+function markTarget(){
+  const v=$('cOut').value;
+  document.querySelectorAll('#targets button').forEach(b=>b.setAttribute('aria-checked',b.dataset.t===v));
+  $('goL').textContent=v?'Konversi ke '+(LABEL[v]||v.toUpperCase()):'Konversi';
+}
+$('files').onchange=e=>{pick([...e.target.files]);e.target.value=''};
+['dragenter','dragover'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.add('over')}));
+['dragleave','drop'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.remove('over')}));
+$('drop').addEventListener('drop',e=>{if(e.dataTransfer.files.length)pick([...e.dataTransfer.files])});
 async function openPdf(f){return pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise}
 async function pdfText(doc){
   let t='';
@@ -518,6 +705,19 @@ $('go').onclick=()=>run($('go'),async()=>{
   for(const f of files)out.push(...await convert(f,to));
   await deliver(out);
 });
+/* ---------- Pilih format hasil (lembar bawah) ---------- */
+const FM={pdf:['PDF','Semua halaman dalam satu file','i-file'],jpg:['JPG','Gambar berukuran ringan','i-image'],png:['PNG','Gambar lebih tajam','i-image'],
+  docx:['Word','Teks bisa diedit (OCR)','i-file'],txt:['TXT','Teks polos saja (OCR)','i-scan']};
+let lastFocus;
+function openSheet(){
+  lastFocus=document.activeElement;
+  $('opts').innerHTML=Object.entries(FM).map(([k,[l,d,ic]])=>`<button type="button" class="opt" role="radio" data-k="${k}" aria-checked="${k===$('sOut').value}"><svg class="i"><use href="#${ic}"/></svg><span class="t"><b>${l}</b><span>${d}</span></span><svg class="i ck"><use href="#i-check"/></svg></button>`).join('');
+  $('scrim').hidden=$('sheet').hidden=false;$('opts').querySelector('[aria-checked=true]').focus();
+}
+function closeSheet(){$('scrim').hidden=$('sheet').hidden=true;lastFocus&&lastFocus.focus()}
+$('fmtBtn').onclick=openSheet;$('scrim').onclick=closeSheet;
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden)closeSheet()});
+$('opts').onclick=e=>{const b=e.target.closest('.opt');if(!b)return;$('sOut').value=b.dataset.k;$('fmtL').textContent=FM[b.dataset.k][0];closeSheet()};
 })();
 </script>
 </body>
