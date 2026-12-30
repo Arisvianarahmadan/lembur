@@ -341,10 +341,13 @@ function download(blob,name){
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 async function deliver(out){ // [{name,blob}]
-  if(out.length===1) return download(out[0].blob,out[0].name);
-  const z=new JSZip(),used={};
-  out.forEach(o=>{const n=used[o.name]=(used[o.name]||0)+1;z.file(n>1?n+'-'+o.name:o.name,o.blob)});
-  download(await z.generateAsync({type:'blob'}),'hasil-konversi.zip');
+  // tiap hasil diunduh sebagai file sendiri, tanpa ZIP
+  const used={};
+  for(const o of out){
+    const n=used[o.name]=(used[o.name]||0)+1;
+    download(o.blob,n>1?base(o.name)+'-'+n+'.'+o.name.split('.').pop():o.name);
+    if(out.length>1)await new Promise(r=>setTimeout(r,350)); // jeda agar browser tidak memblokir unduhan beruntun
+  }
 }
 const toBlob=(c,type)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('Gambar terlalu besar')),type,.92));
 async function loadImg(blob,max=2400){
