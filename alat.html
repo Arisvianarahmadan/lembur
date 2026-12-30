@@ -389,13 +389,68 @@ $('kamera').onchange=$('cam').onchange=e=>{
 };
 
 /* ---------- Deteksi kertas & peningkatan kualitas ---------- */
-// shortcut: sudut dicari dari titik terjauh (x+y, x-y), jadi kertas yang diputar mendekati 45 derajat bisa meleset; geser titiknya manual
-function detectQuad(img,fw=img.width,fh=img.height){ // fw/fh: ukuran asli bila img sudah diperkecil
-  const W0=img.width,H0=img.height,s=Math.min(1,160/Math.max(W0,H0)),w=Math.max(8,Math.round(W0*s)),h=Math.max(8,Math.round(H0*s));
+// shortcut: kertas dicari lewat pemisahan terang/gelap (Otsu); kertas putih di meja putih atau jari yang menutup sudut bisa gagal, geser titiknya manual
+function hullOf(P){
+  P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[];
+  for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(let i=P.length-1;i>=0;i--){const p=P[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  lo.pop();up.pop();return lo.concat(up);
+}
+const polyArea=Q=>Math.abs(Q.reduce((t,p,i)=>{const n=Q[(i+1)%Q.length];return t+p[0]*n[1]-n[0]*p[1]},0))/2;
+// bentuk bidang terang/gelap -> segi empat (sudut dari perpotongan sisi-sisi hull, kertas miring atau berperspektif tetap terbaca); null bila tidak mirip kertas
+function quadOf(px,mask,w,h){
+  const B=[];
+  for(const k of px){const x=k%w,y=(k/w)|0;
+    if(x===0||y===0||x===w-1||y===h-1||!mask[k-1]||!mask[k+1]||!mask[k-w]||!mask[k+w])B.push([x,y])}
+  let Q=hullOf(B);if(Q.length<4)return null;
+  const hullA=polyArea(Q);
+  while(Q.length>4){ // hapus sisi terpendek: dua sisi di sebelahnya diperpanjang sampai bertemu (menambah luas sesedikit mungkin)
+    const n=Q.length;let bi=-1,bv=1e18,bx=null;
+    for(let i=0;i<n;i++){
+      const A=Q[(i+n-1)%n],B=Q[i],C=Q[(i+1)%n],D=Q[(i+2)%n],r=[B[0]-A[0],B[1]-A[1]],q=[D[0]-C[0],D[1]-C[1]],den=r[0]*q[1]-r[1]*q[0];
+      if(Math.abs(den)<1e-9)continue;
+      const t=((C[0]-A[0])*q[1]-(C[1]-A[1])*q[0])/den,u=((C[0]-A[0])*r[1]-(C[1]-A[1])*r[0])/den;
+      if(t<1||u>0)continue; // garis tidak bertemu di sisi luar
+      const X=[A[0]+t*r[0],A[1]+t*r[1]],ad=Math.abs((X[0]-B[0])*(C[1]-B[1])-(X[1]-B[1])*(C[0]-B[0]))/2;
+      if(ad<bv){bv=ad;bi=i;bx=X}
+    }
+    if(bi<0)return null;
+    const j=(bi+1)%n;Q[bi]=bx;Q.splice(j,1);
+  }
+  const qa=polyArea(Q);if(qa<=0)return null;
+  let dev=0,mn=1e9,mx=0;
+  for(let i=0;i<4;i++){const p=Q[(i+3)%4],c=Q[i],n=Q[(i+1)%4],u=[p[0]-c[0],p[1]-c[1]],v=[n[0]-c[0],n[1]-c[1]],lu=Math.hypot(...u),lv=Math.hypot(...v);
+    if(!lu||!lv)return null;
+    dev=Math.max(dev,Math.abs(Math.acos(Math.max(-1,Math.min(1,(u[0]*v[0]+u[1]*v[1])/(lu*lv))))*180/Math.PI-90));
+    mn=Math.min(mn,lv);mx=Math.max(mx,lv)}
+  const cover=hullA/qa;
+  if(dev>38||mn/mx<.25||cover<.82)return null;
+  const cx=Q.reduce((t,p)=>t+p[0],0)/4,cy=Q.reduce((t,p)=>t+p[1],0)/4;
+  Q.sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+  let f=0;Q.forEach((p,i)=>{if(p[0]+p[1]<Q[f][0]+Q[f][1])f=i});
+  return{hullA,cover,dev,Q:[0,1,2,3].map(i=>Q[(f+i)%4])};
+}
+// penutupan (dilasi lalu erosi, jendela 5): menyambung bidang kertas yang terpecah oleh tulisan rapat atau lipatan
+function closeMask(m,w,h){
+  const op=(src,horiz,any)=>{const o=new Uint8Array(w*h);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=any?0:1;
+      for(let d=-2;d<=2;d++){const X=horiz?x+d:x,Y=horiz?y:y+d;if(X<0||Y<0||X>=w||Y>=h)continue;const b=src[Y*w+X];if(any?b:!b){v=any?1:0;break}}
+      o[y*w+x]=v}
+    return o};
+  return op(op(op(op(m,1,1),0,1),1,0),0,0);
+}
+function detectQuad(img,fw=img.width,fh=img.height,res=240){ // fw/fh: ukuran asli bila img sudah diperkecil
+  const W0=img.width,H0=img.height,s=Math.min(1,res/Math.max(W0,H0)),w=Math.max(8,Math.round(W0*s)),h=Math.max(8,Math.round(H0*s));
   const sum=new Float32Array(w*h),cnt=new Uint16Array(w*h),d=img.data;
   for(let y=0;y<H0;y++){const gy=Math.min(h-1,(y*h/H0)|0);for(let x=0;x<W0;x++){const gx=Math.min(w-1,(x*w/W0)|0),i=(y*W0+x)*4,k=gy*w+gx;sum[k]+=.3*d[i]+.59*d[i+1]+.11*d[i+2];cnt[k]++}}
+  const g0=new Float32Array(w*h);for(let k=0;k<g0.length;k++)g0[k]=cnt[k]?sum[k]/cnt[k]:0;
+  // blur 3x3 meredam bintik dan tekstur meja
   const g=new Float32Array(w*h),hist=new Uint32Array(256);
-  for(let k=0;k<g.length;k++){g[k]=cnt[k]?sum[k]/cnt[k]:0;hist[g[k]|0]++}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let t=0,n=0;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<w&&Y<h){t+=g0[Y*w+X];n++}}
+    g[y*w+x]=t/n;hist[g[y*w+x]|0]++}
   // ambang Otsu
   let tot=w*h,sa=0;for(let i=0;i<256;i++)sa+=i*hist[i];
   let wb=0,sb=0,best=-1,th=128;
@@ -403,31 +458,37 @@ function detectQuad(img,fw=img.width,fh=img.height){ // fw/fh: ukuran asli bila 
     const mb=sb/wb,mf=(sa-sb)/wf,v=wb*wf*(mb-mf)*(mb-mf);if(v>best){best=v;th=i}}
   if(best<=0)return null;
   let top=null;
-  for(const bright of [true,false]){
-    const mask=new Uint8Array(w*h);for(let k=0;k<mask.length;k++)mask[k]=(g[k]>th)===bright?1:0;
+  // beberapa ambang sekitar Otsu, terang dan gelap; ambil segi empat yang paling mirip kertas
+  for(const t of [th,th-22,th+22])for(const bright of [true,false]){
+    let mask=new Uint8Array(w*h);for(let k=0;k<mask.length;k++)mask[k]=(g[k]>t)===bright?1:0;
+    mask=closeMask(mask,w,h);
     const seen=new Uint8Array(w*h);
     for(let k0=0;k0<mask.length;k0++){
       if(!mask[k0]||seen[k0])continue;
-      const st=[k0];seen[k0]=1;let a=0,edge=0,x1=0,y1=0;const px=[];
-      while(st.length){const k=st.pop(),x=k%w,y=(k/w)|0;a++;px.push(k);
+      const st=[k0],px=[];seen[k0]=1;let edge=0;
+      while(st.length){const k=st.pop(),x=k%w,y=(k/w)|0;px.push(k);
         if(x===0||y===0||x===w-1||y===h-1)edge++;
         if(x>0&&mask[k-1]&&!seen[k-1]){seen[k-1]=1;st.push(k-1)}
         if(x<w-1&&mask[k+1]&&!seen[k+1]){seen[k+1]=1;st.push(k+1)}
         if(y>0&&mask[k-w]&&!seen[k-w]){seen[k-w]=1;st.push(k-w)}
         if(y<h-1&&mask[k+w]&&!seen[k+w]){seen[k+w]=1;st.push(k+w)}}
-      const frac=a/(w*h);
       // latar menyentuh hampir seluruh tepi bingkai, kertas tidak
-      if(frac<.1||frac>.92||edge>(w+h))continue;
-      if(!top||a>top.a)top={a,px};
+      if(px.length<.06*w*h||edge>(w+h))continue;
+      const r=quadOf(px,mask,w,h);if(!r)continue;
+      const frac=r.hullA/(w*h),fill=px.length/r.hullA;
+      if(frac<.08||frac>.95||fill<.6)continue;
+      const score=r.hullA*r.cover*(1-r.dev/90)*Math.min(1,fill/.9);
+      if(!top||score>top.score)top={score,Q:r.Q};
     }
   }
   if(!top)return null;
-  let tl,tr,br,bl,m=[1e9,-1e9,-1e9,1e9];
-  for(const k of top.px){const x=k%w,y=(k/w)|0,p=x+y,q=x-y;
-    if(p<m[0]){m[0]=p;tl=[x,y]}if(q>m[1]){m[1]=q;tr=[x,y]}if(p>m[2]){m[2]=p;br=[x,y]}if(q<m[3]){m[3]=q;bl=[x,y]}}
-  const Q=[tl,tr,br,bl],area=Math.abs(Q.reduce((t,p,i)=>{const n=Q[(i+1)%4];return t+p[0]*n[1]-n[0]*p[1]},0))/2;
-  if(area<.7*top.a||area>1.6*top.a)return null;
-  return Q.map(p=>[(p[0]+.5)*fw/w,(p[1]+.5)*fh/h]);
+  return top.Q.map(p=>[(p[0]+.5)*fw/w,(p[1]+.5)*fh/h]);
+}
+// samakan urutan sudut dengan bingkai sebelumnya supaya garis tidak melompat
+function alignQ(q,ref){
+  let best=q,bd=1e18;
+  for(let r=0;r<4;r++){const rq=q.map((_,i)=>q[(i+r)%4]),dd=rq.reduce((t,p,i)=>t+Math.hypot(p[0]-ref[i][0],p[1]-ref[i][1]),0);if(dd<bd){bd=dd;best=rq}}
+  return best;
 }
 // meratakan bayangan/terang tak merata, memutihkan kertas, menggelapkan tulisan, lalu mempertajam. level 0 = mati
 function enhance(c,level){
@@ -461,7 +522,7 @@ function enhance(c,level){
 }
 
 /* ---------- Kamera langsung ---------- */
-let stream=null,loopT=0,stab=0,lastQ=null,quad=null,shotBusy=false,torchOn=false;
+let stream=null,loopT=0,stab=0,miss=0,lastQ=null,quad=null,shotBusy=false,torchOn=false;
 const VQ={std:[1280,720],tinggi:[1920,1080],maks:[4096,2160]};
 async function startLive(){
   stopLive(true);
@@ -480,23 +541,27 @@ async function startLive(){
 function stopLive(keepUi){
   clearInterval(loopT);
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
-  $('vid').srcObject=null;stab=0;lastQ=null;quad=null;
+  $('vid').srcObject=null;stab=0;miss=0;lastQ=null;quad=null;
   if(!keepUi){$('live').hidden=true;$('kameraLive').hidden=false}
 }
-const smallOf=(el,w,h)=>{const c=document.createElement('canvas'),k=160/Math.max(w,h);c.width=Math.round(w*k);c.height=Math.round(h*k);const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,0,0,c.width,c.height);return x.getImageData(0,0,c.width,c.height)};
+const smallOf=(el,w,h,m=240)=>{const c=document.createElement('canvas'),k=m/Math.max(w,h);c.width=Math.round(w*k);c.height=Math.round(h*k);const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,0,0,c.width,c.height);return x.getImageData(0,0,c.width,c.height)};
 function scanFrame(){
   const v=$('vid');if(!v.videoWidth||shotBusy)return;
-  const vw=v.videoWidth,vh=v.videoHeight,q=detectQuad(smallOf(v,vw,vh),vw,vh),ov=$('ov');
+  const vw=v.videoWidth,vh=v.videoHeight,ov=$('ov');let q=detectQuad(smallOf(v,vw,vh),vw,vh);
+  if(!q&&lastQ&&++miss<=2)return; // luput sesaat: pertahankan gambar sebelumnya agar tidak berkedip
   ov.width=v.clientWidth;ov.height=v.clientHeight;const o=ov.getContext('2d');o.clearRect(0,0,ov.width,ov.height);
   if(q){
+    miss=0;if(lastQ)q=alignQ(q,lastQ);
     const mv=lastQ?Math.max(...q.map((p,i)=>Math.hypot(p[0]-lastQ[i][0],p[1]-lastQ[i][1])))/Math.max(vw,vh):1;
-    stab=mv<.03?stab+1:0;lastQ=q;quad=q;
+    stab=mv<.03?stab+1:0;
+    if(lastQ&&mv<.08)q=q.map((p,i)=>[(p[0]+lastQ[i][0])/2,(p[1]+lastQ[i][1])/2]); // haluskan getaran
+    lastQ=q;quad=q;
     const good=stab>=5;
     o.strokeStyle=o.fillStyle=good?'#22c55e':'#facc15';o.lineWidth=4;o.beginPath();
     q.forEach((p,i)=>{const X=p[0]*ov.width/vw,Y=p[1]*ov.height/vh;i?o.lineTo(X,Y):o.moveTo(X,Y)});o.closePath();o.stroke();o.globalAlpha=.15;o.fill();o.globalAlpha=1;
     $('deteksi').textContent=good?'Kertas terdeteksi dan stabil. Siap difoto.':'Kertas terdeteksi, tahan sebentar.';
     if(good&&$('oto').checked&&stab>=8)jepret();
-  }else{stab=0;lastQ=null;quad=null;$('deteksi').textContent='Kertas belum terlihat. Dekatkan, luruskan, dan beri cahaya.'}
+  }else{stab=0;miss=0;lastQ=null;quad=null;$('deteksi').textContent='Kertas belum terlihat. Dekatkan, luruskan, dan beri cahaya.'}
 }
 async function jepret(){
   if(shotBusy||!stream)return;shotBusy=true;
@@ -513,7 +578,7 @@ async function jepret(){
     if(k<1){const t=document.createElement('canvas');t.width=Math.round(cvs.width*k);t.height=Math.round(cvs.height*k);t.getContext('2d').drawImage(cvs,0,0,t.width,t.height);cvs=t}
     stopLive();
     src=cvs;$('editor').hidden=false;reset();
-    const q=detectQuad(smallOf(cvs,cvs.width,cvs.height),cvs.width,cvs.height);
+    const q=detectQuad(smallOf(cvs,cvs.width,cvs.height,400),cvs.width,cvs.height,400);
     if(q){pts=q;draw()}
     say(q?'Sudut kertas terdeteksi otomatis. Geser titik bila perlu.':'Kertas tidak terdeteksi, atur sudut secara manual.');
   }finally{shotBusy=false}
