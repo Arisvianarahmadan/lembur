@@ -14,6 +14,7 @@ CATATAN INTEGRASI (untuk Claude / developer):
 - Batasan: .doc lama tidak didukung; PDF→DOCX hanya teks (tata letak tidak dipertahankan).
 -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -49,6 +50,18 @@ body{margin:0;background:#eef1f4}
 #dk #pv{position:fixed;inset:0;z-index:30;background:#000d;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px;overflow:auto}
 #dk #pv img{max-width:100%;background:#fff;border-radius:6px}
 #dk .nm{display:flex;flex-direction:column;gap:4px;flex:1 1 100%}#dk .nm input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px}
+#dk .kt{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px;margin:14px 0}
+#dk .kt h2{font-size:1.1rem;margin:0 0 10px}
+#dk .warn{color:#b45309;font-size:.9rem}
+#dk #kpPrev{max-width:160px;border:1px solid var(--line);border-radius:6px;background:#fff;display:block;margin:8px 0}
+#dk .gb{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px;margin:6px 0;background:var(--card)}
+#dk .gb .grip{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);text-align:center;font:700 20px/32px system-ui;cursor:grab;touch-action:none;user-select:none;flex:none}
+#dk .gb .nm2{flex:1;min-width:0;overflow-wrap:anywhere}#dk .gb small{display:block;color:var(--mute)}
+#dk .gb button{width:38px;height:38px;padding:0;flex:none}
+#dk .gb.drag{opacity:.45}#dk .gb.over{outline:3px solid #0f766e}
+#dk #psThumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:10px 0}
+#dk .ps{position:relative;display:block;border:1px solid var(--line);border-radius:8px;padding:4px;background:#fff;cursor:pointer;text-align:center;color:#17222d}
+#dk .ps img{width:100%;display:block}#dk .ps input{position:absolute;bottom:6px;left:6px;width:22px;height:22px}
 #dk #status{color:var(--mute);min-height:1.5em;overflow-wrap:anywhere}
 #dk [hidden]{display:none!important}
 </style>
@@ -60,6 +73,7 @@ body{margin:0;background:#eef1f4}
   <div class="row">
     <button id="tScan" aria-pressed="true">Scan dokumen</button>
     <button id="tConv" aria-pressed="false">Konversi file</button>
+    <button id="tPdf" aria-pressed="false">Alat PDF</button>
   </div>
 
   <section id="scan">
@@ -121,6 +135,38 @@ body{margin:0;background:#eef1f4}
       <select id="cOut"></select>
       <button id="go" class="p" disabled>Konversi</button>
     </div>
+  </section>
+  <section id="pdf" hidden>
+    <div class="kt" id="kKompres">
+      <h2>Kompres ke batas ukuran</h2>
+      <label class="drop">Pilih PDF<input id="kpFile" type="file" accept=".pdf,application/pdf"></label>
+      <div class="row"><button id="kpScan">Pakai hasil scan saat ini</button><span id="kpSrc"></span></div>
+      <div class="row">
+        <select id="kpBatas" aria-label="Batas ukuran"><option value="500">Maks 500 KB</option><option value="1024">Maks 1 MB</option><option value="2048">Maks 2 MB</option><option value="5120">Maks 5 MB</option><option value="custom">Angka sendiri…</option></select>
+        <input id="kpCustom" type="number" min="5" step="1" placeholder="KB" aria-label="Batas dalam KB" hidden>
+        <button id="kpGo" class="p">Kompres</button>
+      </div>
+      <p class="warn">Perhatian: setelah dikompres, tiap halaman menjadi gambar, jadi teks di PDF tidak bisa diseleksi lagi.</p>
+      <p id="kpInfo" aria-live="polite"></p>
+      <button id="kpSaran" hidden></button>
+      <img id="kpPrev" alt="Pratinjau halaman 1 hasil kompres" hidden>
+      <div class="row"><label class="nm">Nama file<input id="kpNama" type="text" maxlength="120" autocomplete="off"></label><button id="kpUnduh" class="p" disabled>Unduh hasil</button></div>
+    </div>
+    <div class="kt" id="kGabung">
+      <h2>Gabung PDF</h2>
+      <label class="drop">Pilih beberapa PDF<input id="gbFile" type="file" multiple accept=".pdf,application/pdf"></label>
+      <div class="row"><button id="gbScan">Tambah hasil scan saat ini</button></div>
+      <div id="gbList"></div>
+      <div class="row"><label class="nm">Nama file<input id="gbNama" type="text" maxlength="120" autocomplete="off"></label><button id="gbGo" class="p">Gabung &amp; unduh</button></div>
+    </div>
+    <div class="kt" id="kPisah">
+      <h2>Pisah / ambil halaman</h2>
+      <label class="drop">Pilih PDF<input id="psFile" type="file" accept=".pdf,application/pdf"></label>
+      <div id="psThumbs"></div>
+      <label class="nm">Halaman (contoh: 1-3,5)<input id="psRange" type="text" inputmode="numeric" autocomplete="off"></label>
+      <div class="row"><label class="nm">Nama file<input id="psNama" type="text" maxlength="120" autocomplete="off"></label><button id="psGo" class="p">Ambil halaman &amp; unduh</button></div>
+    </div>
+    <div class="kt" id="kTtd"><h2>Tanda tangan</h2><p>Segera hadir.</p></div>
   </section>
   <p id="status" role="status"></p>
 </main>
@@ -200,11 +246,12 @@ async function run(btn,fn){
 }
 
 /* ---------- Tab ---------- */
-function tab(scan){
-  $('scan').hidden=!scan;$('conv').hidden=scan;
-  $('tScan').setAttribute('aria-pressed',scan);$('tConv').setAttribute('aria-pressed',!scan);say('');
+const TABS={scan:['tScan','scan'],conv:['tConv','conv'],pdf:['tPdf','pdf']};
+function tab(k){
+  for(const[n,[b,s]]of Object.entries(TABS)){$(s).hidden=n!==k;$(b).setAttribute('aria-pressed',n===k)}
+  say('');
 }
-$('tScan').onclick=()=>tab(true);$('tConv').onclick=()=>tab(false);
+$('tScan').onclick=()=>tab('scan');$('tConv').onclick=()=>tab('conv');$('tPdf').onclick=()=>tab('pdf');
 
 /* ---------- Scanner ---------- */
 let src,pts,drag=-1,pages=[];
@@ -467,11 +514,12 @@ const NAMA='lembur.alat.nama';
 const tgl=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return `${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`};
 try{$('nama').value=localStorage.getItem(NAMA)||''}catch{}
 if(!$('nama').value)$('nama').value='Scan '+tgl();
-function namaFile(){
-  let n=$('nama').value.replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim()
+function bersihNama(v,fb){
+  let n=v.replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim()
     .replace(/\.(pdf|jpe?g|png|docx|txt|zip)$/i,'').slice(0,80).trim().replace(/[. ]+$/,'');
-  return n||'Scan '+tgl();
+  return n||fb;
 }
+const namaFile=()=>bersihNama($('nama').value,'Scan '+tgl());
 $('save').onclick=()=>run($('save'),async()=>{
   if(!$('editor').hidden||queue.length)throw new Error('Masih ada foto yang belum ditambahkan. Ketuk "Tambah halaman" dulu.');
   const f=$('sOut').value,nm=namaFile();
@@ -480,6 +528,174 @@ $('save').onclick=()=>run($('save'),async()=>{
   else if(f==='txt')download(new Blob([await ocr(pages)],{type:'text/plain'}),nm+'.txt');
   else await deliver(await Promise.all(pages.map(async(c,i)=>({name:pages.length>1?`${nm}-${i+1}.${f}`:`${nm}.${f}`,blob:await toBlob(c,f==='jpg'?'image/jpeg':'image/png')}))),nm+'.zip');
   try{localStorage.setItem(NAMA,nm)}catch{}
+});
+
+/* ---------- Alat PDF ---------- */
+const PW='PDF ini dilindungi password (kata sandi). Buka proteksinya dulu di aplikasi lain, lalu coba lagi.';
+const isPw=e=>!!e&&(e.name==='PasswordException'||/encrypt|password/i.test(e.message||''));
+const fmt=n=>n>=1048576?(n/1048576).toFixed(2)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const readBytes=async f=>new Uint8Array(await f.arrayBuffer());
+const openBytes=async b=>{try{return await pdfjsLib.getDocument({data:b.slice()}).promise}catch(e){throw new Error(isPw(e)?PW:'File ini bukan PDF yang valid.')}};
+const defer=()=>new Promise(r=>setTimeout(r));
+/* Kompres: skala turun bertahap; di skala pertama yang muat pada kualitas minimum, kualitas dicari biner. */
+const kp={bytes:null,name:'',out:null};
+function kpSet(bytes,name){
+  kp.bytes=bytes;kp.name=name;kp.out=null;
+  $('kpSrc').textContent=name+' ('+fmt(bytes.length)+')';$('kpInfo').textContent='';
+  $('kpPrev').hidden=true;$('kpSaran').hidden=true;$('kpUnduh').disabled=true;
+  $('kpNama').value=name.replace(/\.pdf$/i,'')+' (kecil)';
+}
+$('kpFile').onchange=async e=>{const f=e.target.files[0];if(f)kpSet(await readBytes(f),f.name)};
+$('kpScan').onclick=async()=>{
+  if(!pages.length)return say('Belum ada hasil scan. Ambil foto dulu di tab Scan dokumen.');
+  kpSet(new Uint8Array(await imagesPdf(pages,'foto').arrayBuffer()),'Scan '+tgl()+'.pdf');
+};
+$('kpBatas').onchange=()=>{$('kpCustom').hidden=$('kpBatas').value!=='custom'};
+const kpLimit=()=>{
+  const v=$('kpBatas').value==='custom'?+$('kpCustom').value:+$('kpBatas').value;
+  if(!(v>=1))throw new Error('Isi batas ukuran dalam KB dulu.');return Math.round(v*1024);
+};
+$('kpGo').onclick=()=>run($('kpGo'),async()=>{
+  $('kpUnduh').disabled=true;$('kpInfo').textContent='';$('kpPrev').hidden=true;$('kpSaran').hidden=true;kp.out=null;
+  if(!kp.bytes)throw new Error('Pilih PDF dulu, atau pakai hasil scan.');
+  const lim=kpLimit(),before=kp.bytes.length;
+  if(before<=lim){
+    kp.out=new Blob([kp.bytes],{type:'application/pdf'});
+    $('kpInfo').textContent=`Ukuran file sudah ${fmt(before)}, di bawah batas ${fmt(lim)}, jadi tidak diolah ulang (teks tetap bisa diseleksi).`;
+    $('kpUnduh').disabled=false;return;
+  }
+  const doc=await openBytes(kp.bytes),base=[];
+  for(let i=1;i<=doc.numPages;i++){
+    say(`Merender halaman ${i}/${doc.numPages}…`);
+    const pg=await doc.getPage(i),v1=pg.getViewport({scale:1}),k=Math.min(2,2000/Math.max(v1.width,v1.height)),vp=pg.getViewport({scale:k});
+    const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    await pg.render({canvasContext:x,viewport:vp}).promise;base.push({c,w:v1.width,h:v1.height});
+  }
+  const tmp=document.createElement('canvas');
+  const shot=(b,s,q)=>{
+    let c=b.c;if(s<1){tmp.width=Math.max(8,Math.round(b.c.width*s));tmp.height=Math.max(8,Math.round(b.c.height*s));const x=tmp.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,tmp.width,tmp.height);x.drawImage(b.c,0,0,tmp.width,tmp.height);c=tmp}
+    return c.toDataURL('image/jpeg',q);
+  };
+  const build=async(s,q)=>{
+    await defer();let pdf;
+    for(const b of base){
+      const o=b.w>b.h?'l':'p';pdf?pdf.addPage([b.w,b.h],o):pdf=new jspdf.jsPDF({orientation:o,unit:'pt',format:[b.w,b.h]});
+      pdf.addImage(shot(b,s,q),'JPEG',0,0,b.w,b.h);
+    }
+    return pdf.output('blob');
+  };
+  const SC=[1,.8,.64,.5,.4,.32,.25,.2],QMIN=.3,QMAX=.92;let best=null,small=null;
+  for(const s of SC){
+    say(`Mencari ukuran terbaik (skala ${Math.round(s*100)}%)…`);
+    const lo=await build(s,QMIN);small=lo;
+    if(lo.size>lim)continue;
+    best={s,q:QMIN,blob:lo};let a=QMIN,b=QMAX;
+    for(let i=0;i<6;i++){const m=(a+b)/2,bl=await build(s,m);if(bl.size<=lim){best={s,q:m,blob:bl};a=m}else b=m}
+    break;
+  }
+  if(!best){
+    const presets=[500,1024,2048,5120].map(x=>x*1024),sug=presets.find(x=>x>=small.size*1.05)||Math.ceil(small.size*1.1/1024)*1024;
+    $('kpInfo').textContent=`Batas ${fmt(lim)} tidak tercapai walau kualitas dan skala sudah paling rendah (hasil terkecil ${fmt(small.size)}). Coba batas ${fmt(sug)}.`;
+    $('kpSaran').textContent='Pakai batas '+fmt(sug);$('kpSaran').hidden=false;
+    $('kpSaran').onclick=()=>{$('kpBatas').value='custom';$('kpCustom').hidden=false;$('kpCustom').value=Math.ceil(sug/1024);$('kpGo').click()};
+    return;
+  }
+  kp.out=best.blob;
+  $('kpPrev').src=shot(base[0],best.s,best.q);$('kpPrev').hidden=false;
+  $('kpInfo').textContent=`Sebelum: ${fmt(before)} → Sesudah: ${fmt(best.blob.size)} (batas ${fmt(lim)}). Skala ${Math.round(best.s*100)}%, kualitas JPEG ${Math.round(best.q*100)}%.`;
+  $('kpUnduh').disabled=false;
+});
+$('kpUnduh').onclick=()=>{if(kp.out){download(kp.out,bersihNama($('kpNama').value,'Kompres '+tgl())+'.pdf')}};
+
+/* Gabung: pdf-lib menyalin halaman apa adanya, jadi teks/vektor asli tidak berubah. */
+let gb=[];
+async function gbAdd(name,bytes){
+  let n;try{n=(await PDFLib.PDFDocument.load(bytes)).getPageCount()}catch(e){throw new Error(isPw(e)?name+': '+PW:name+': bukan PDF yang valid.')}
+  gb.push({name,bytes,n});
+}
+function gbMove(a,b){if(a===b||b<0||b>=gb.length)return;gb.splice(b,0,gb.splice(a,1)[0]);gbShow()}
+function gbShow(){
+  $('gbList').replaceChildren(...gb.map((it,i)=>{
+    const d=document.createElement('div');d.className='gb';d.dataset.i=i;
+    d.innerHTML='<span class="grip" aria-label="Seret untuk mengubah urutan">⠿</span><span class="nm2"></span><small></small><button data-act="up" aria-label="Naik">↑</button><button data-act="down" aria-label="Turun">↓</button><button data-act="del" aria-label="Hapus">🗑</button>';
+    d.querySelector('.nm2').textContent=it.name;d.querySelector('small').textContent=`${it.n} hal · ${fmt(it.bytes.length)}`;
+    d.querySelector('.nm2').append(d.querySelector('small'));
+    d.querySelector('[data-act=up]').disabled=i===0;d.querySelector('[data-act=down]').disabled=i===gb.length-1;
+    return d;
+  }));
+}
+$('gbList').onclick=e=>{
+  const b=e.target.closest('button[data-act]');if(!b)return;const i=+b.parentNode.dataset.i,a=b.dataset.act;
+  if(a==='up')gbMove(i,i-1);else if(a==='down')gbMove(i,i+1);else{gb.splice(i,1);gbShow()}
+};
+$('gbList').onpointerdown=e=>{
+  const g=e.target.closest('.grip');if(!g)return;e.preventDefault();
+  const from=+g.parentNode.dataset.i,cards=[...$('gbList').children];let to=from;
+  g.setPointerCapture(e.pointerId);cards[from].classList.add('drag');
+  const hit=y=>{let k=0,d=1e9;cards.forEach((c,j)=>{const r=c.getBoundingClientRect(),dd=Math.abs(y-(r.top+r.height/2));if(dd<d){d=dd;k=j}});return k};
+  g.onpointermove=ev=>{to=hit(ev.clientY);cards.forEach((c,j)=>c.classList.toggle('over',j===to&&j!==from))};
+  g.onpointerup=g.onpointercancel=()=>{g.onpointermove=g.onpointerup=g.onpointercancel=null;gbMove(from,to);gbShow()};
+};
+$('gbFile').onchange=async e=>{
+  const fs=[...e.target.files];e.target.value='';let bad='';
+  for(const f of fs){try{await gbAdd(f.name,await readBytes(f))}catch(er){bad+=er.message+' '}}
+  gbShow();say(bad||`${gb.length} PDF di daftar.`);
+};
+$('gbScan').onclick=async()=>{
+  if(!pages.length)return say('Belum ada hasil scan. Ambil foto dulu di tab Scan dokumen.');
+  await gbAdd('Hasil scan '+tgl()+'.pdf',new Uint8Array(await imagesPdf(pages,'foto').arrayBuffer()));gbShow();say('');
+};
+$('gbNama').value='Gabungan '+tgl();
+$('gbGo').onclick=()=>run($('gbGo'),async()=>{
+  if(gb.length<2)throw new Error('Tambahkan minimal 2 PDF untuk digabung.');
+  const out=await PDFLib.PDFDocument.create();
+  for(const it of gb){const s=await PDFLib.PDFDocument.load(it.bytes);(await out.copyPages(s,s.getPageIndices())).forEach(p=>out.addPage(p))}
+  download(new Blob([await out.save()],{type:'application/pdf'}),bersihNama($('gbNama').value,'Gabungan '+tgl())+'.pdf');
+});
+
+/* Pisah: pilih halaman lewat centang atau rentang "1-3,5". */
+let ps={bytes:null,n:0};
+function parseRange(s,n){
+  s=s.replace(/\s/g,'');if(!s)return[];const set=new Set();
+  for(const part of s.split(',')){
+    if(!part)continue;const m=/^(\d+)(?:-(\d+))?$/.exec(part);
+    if(!m)throw new Error(`Rentang "${part}" tidak valid. Contoh: 1-3,5`);
+    const a=+m[1],b=m[2]?+m[2]:a;
+    if(a<1||b<a||b>n)throw new Error(`Halaman ${part} tidak valid atau di luar isi PDF: PDF ini hanya ada ${n} halaman.`);
+    for(let i=a;i<=b;i++)set.add(i);
+  }
+  return[...set].sort((x,y)=>x-y);
+}
+const fmtRange=l=>{const o=[];for(let i=0;i<l.length;){let j=i;while(l[j+1]===l[j]+1)j++;o.push(j>i?l[i]+'-'+l[j]:''+l[i]);i=j+1}return o.join(',')};
+const psBoxes=()=>[...$('psThumbs').querySelectorAll('input')];
+$('psFile').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  ps={bytes:null,n:0};$('psThumbs').replaceChildren();$('psRange').value='';
+  try{
+    const bytes=await readBytes(f),doc=await openBytes(bytes);ps={bytes,n:doc.numPages};
+    $('psNama').value=f.name.replace(/\.pdf$/i,'')+' (pilihan)';
+    for(let i=1;i<=doc.numPages;i++){
+      say(`Membuat thumbnail ${i}/${doc.numPages}…`);
+      const pg=await doc.getPage(i),vp=pg.getViewport({scale:.3}),c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+      await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+      const l=document.createElement('label');l.className='ps';
+      l.innerHTML='<input type="checkbox" aria-label="Pilih halaman"><img alt=""><span></span>';
+      l.querySelector('img').src=c.toDataURL('image/jpeg',.7);l.querySelector('img').alt='Halaman '+i;l.querySelector('span').textContent=i;l.querySelector('input').setAttribute('aria-label','Pilih halaman '+i);
+      $('psThumbs').append(l);
+    }
+    say(`${doc.numPages} halaman. Centang halaman yang mau diambil.`);
+  }catch(er){say(er.message)}
+};
+$('psThumbs').onchange=()=>{$('psRange').value=fmtRange(psBoxes().map((b,i)=>b.checked?i+1:0).filter(Boolean))};
+$('psRange').oninput=()=>{try{const l=parseRange($('psRange').value,ps.n);psBoxes().forEach((b,i)=>b.checked=l.includes(i+1))}catch{}};
+$('psGo').onclick=()=>run($('psGo'),async()=>{
+  if(!ps.bytes)throw new Error('Pilih PDF dulu.');
+  const l=parseRange($('psRange').value,ps.n);
+  if(!l.length)throw new Error('Pilih minimal satu halaman (centang atau tulis rentang).');
+  const s=await PDFLib.PDFDocument.load(ps.bytes),out=await PDFLib.PDFDocument.create();
+  (await out.copyPages(s,l.map(x=>x-1))).forEach(p=>out.addPage(p));
+  download(new Blob([await out.save()],{type:'application/pdf'}),bersihNama($('psNama').value,'Halaman pilihan '+tgl())+'.pdf');
 });
 
 /* ---------- Konverter ---------- */
