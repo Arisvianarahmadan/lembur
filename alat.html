@@ -36,7 +36,19 @@ body{margin:0;background:#eef1f4}
 #dk .vwrap{position:relative;border-radius:12px;overflow:hidden;background:#000;margin:10px 0}#dk .vwrap video{width:100%;height:auto;display:block}#dk .vwrap canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #dk input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 #dk canvas#crop{max-width:100%;touch-action:none;display:block;margin:auto}
-#dk #pages img{height:110px;border:1px solid var(--line);border-radius:4px}
+#dk #pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin:10px 0}
+#dk .pg{position:relative;border:1px solid var(--line);border-radius:10px;background:#fff;padding:6px;display:flex;flex-direction:column;gap:6px}
+#dk .pg img{width:100%;height:120px;object-fit:contain;background:#eef1f4;border-radius:6px;cursor:zoom-in}
+#dk .pg .no{position:absolute;top:10px;left:10px;min-width:24px;height:24px;border-radius:12px;background:#0f172acc;color:#fff;font:700 13px/24px system-ui;text-align:center;padding:0 6px}
+#dk .pg .grip{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:8px;background:#ffffffe6;border:1px solid var(--line);text-align:center;font:700 20px/32px system-ui;cursor:grab;touch-action:none;user-select:none}
+#dk .pg .ab{display:flex;gap:4px;justify-content:space-between}
+#dk .pg .ab button{flex:1;min-width:0;height:38px;padding:0;font-size:16px}
+#dk .pg.drag{opacity:.45}#dk .pg.over{outline:3px solid #0f766e}
+#dk #undoBar{position:fixed;left:12px;right:12px;bottom:14px;z-index:25;background:#0f172a;color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#dk #undoBar button{background:#fff;color:#0f172a}
+#dk #pv{position:fixed;inset:0;z-index:30;background:#000d;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px;overflow:auto}
+#dk #pv img{max-width:100%;background:#fff;border-radius:6px}
+#dk .nm{display:flex;flex-direction:column;gap:4px;flex:1 1 100%}#dk .nm input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px}
 #dk #status{color:var(--mute);min-height:1.5em;overflow-wrap:anywhere}
 #dk [hidden]{display:none!important}
 </style>
@@ -84,8 +96,12 @@ body{margin:0;background:#eef1f4}
         <button id="add" class="p">Tambah halaman</button>
       </div>
     </div>
-    <div class="row" id="pages"></div>
+    <div id="pages"></div>
+    <div id="undoBar" hidden><span id="undoTxt"></span><button id="undo">Urungkan</button></div>
+    <div id="pv" hidden><button data-act="tutup">Tutup</button><img id="pvImg" alt="Pratinjau halaman"></div>
     <div class="row">
+      <label class="nm">Nama file<input id="nama" type="text" maxlength="120" autocomplete="off" placeholder="Nama file"></label>
+      <select id="ukPdf" aria-label="Ukuran halaman PDF"><option value="foto">Halaman PDF: sesuai foto</option><option value="a4">Halaman PDF: A4</option></select>
       <select id="sOut" aria-label="Format hasil">
         <option value="pdf">PDF</option><option value="jpg">JPG</option><option value="png">PNG</option>
         <option value="docx">Word (teks, OCR)</option><option value="txt">TXT (OCR)</option>
@@ -123,11 +139,11 @@ function download(blob,name){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
-async function deliver(out){ // [{name,blob}]
+async function deliver(out,zipName='hasil-konversi.zip'){ // [{name,blob}]
   if(out.length===1) return download(out[0].blob,out[0].name);
   const z=new JSZip(),used={};
   out.forEach(o=>{const n=used[o.name]=(used[o.name]||0)+1;z.file(n>1?n+'-'+o.name:o.name,o.blob)});
-  download(await z.generateAsync({type:'blob'}),'hasil-konversi.zip');
+  download(await z.generateAsync({type:'blob'}),zipName);
 }
 const toBlob=(c,type)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('Gambar terlalu besar')),type,.92));
 async function loadImg(blob,max=2400){
@@ -137,12 +153,18 @@ async function loadImg(blob,max=2400){
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
   x.drawImage(bmp,0,0,c.width,c.height);return c;
 }
-function imagesPdf(canvases){
+function imagesPdf(canvases,size='a4'){
   let pdf;
   for(const c of canvases){
     const o=c.width>c.height?'l':'p';
-    pdf?pdf.addPage('a4',o):pdf=new jspdf.jsPDF({orientation:o,format:'a4'});
-    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
+    let W,H;
+    if(size==='foto'){ // halaman mengikuti rasio foto, sisi terpanjang 842 pt
+      const k=842/Math.max(c.width,c.height);W=Math.round(c.width*k*100)/100;H=Math.round(c.height*k*100)/100;
+      pdf?pdf.addPage([W,H],o):pdf=new jspdf.jsPDF({orientation:o,unit:'pt',format:[W,H]});
+    }else{
+      pdf?pdf.addPage('a4',o):pdf=new jspdf.jsPDF({orientation:o,format:'a4'});
+      W=pdf.internal.pageSize.getWidth();H=pdf.internal.pageSize.getHeight();
+    }
     const s=Math.min(W/c.width,H/c.height);
     pdf.addImage(c.toDataURL('image/jpeg',.9),'JPEG',(W-c.width*s)/2,(H-c.height*s)/2,c.width*s,c.height*s);
   }
@@ -359,7 +381,7 @@ async function jepret(){
   }finally{shotBusy=false}
 }
 // untuk pengujian otomatis
-Object.assign(window,{detectQuad,enhance});Object.defineProperty(window,'__alat',{value:{get src(){return src},get pts(){return pts}}});
+Object.assign(window,{detectQuad,enhance});Object.defineProperty(window,'__alat',{value:{get src(){return src},get pts(){return pts},get pages(){return pages}}});
 $('kameraLive').onclick=startLive;
 $('tutupLive').onclick=()=>stopLive();
 $('jepret').onclick=jepret;
@@ -404,24 +426,60 @@ function warp(){
   }
   o.putImageData(img,0,0);return enhance(out,+$('enh').value);
 }
+const rotPage=(c,dir)=>{const o=document.createElement('canvas');o.width=c.height;o.height=c.width;const x=o.getContext('2d');
+  x.translate(o.width/2,o.height/2);x.rotate(dir*Math.PI/2);x.drawImage(c,-c.width/2,-c.height/2);return o};
+const move=(from,to)=>{if(from===to||to<0||to>=pages.length)return;pages.splice(to,0,pages.splice(from,1)[0]);showPages()};
+let dels=[],undoT=0;
+function toast(){
+  clearTimeout(undoT);$('undoBar').hidden=!dels.length;
+  if(dels.length){$('undoTxt').textContent=`Halaman ${dels[dels.length-1].i+1} dihapus.`;undoT=setTimeout(()=>{dels=[];$('undoBar').hidden=true},6000)}
+}
+$('undo').onclick=()=>{const d=dels.pop();if(d){pages.splice(Math.min(d.i,pages.length),0,d.c);showPages()}toast()};
 function showPages(){
   $('pages').replaceChildren(...pages.map((c,i)=>{
-    const b=document.createElement('button'),im=new Image();
-    im.src=c.toDataURL('image/jpeg',.5);im.alt='Halaman '+(i+1);
-    b.title='Ketuk untuk menghapus';b.append(im);
-    b.onclick=()=>{pages.splice(i,1);showPages()};return b;
+    const card=document.createElement('div'),im=new Image(),no=document.createElement('span'),gr=document.createElement('span'),ab=document.createElement('div');
+    card.className='pg';card.dataset.i=i;
+    im.src=c.toDataURL('image/jpeg',.5);im.alt='Halaman '+(i+1);im.title='Ketuk untuk memperbesar';
+    im.onclick=()=>{$('pvImg').src=c.toDataURL('image/jpeg',.85);$('pv').hidden=false};
+    no.className='no';no.textContent=i+1;
+    gr.className='grip';gr.textContent='⠿';gr.title='Tahan dan seret untuk mengubah urutan';gr.setAttribute('aria-label','Seret halaman '+(i+1));
+    gr.onpointerdown=e=>{
+      e.preventDefault();gr.setPointerCapture(e.pointerId);card.classList.add('drag');let to=i;
+      const cards=[...$('pages').children],at=e=>{const r=cards.map(k=>k.getBoundingClientRect());
+        let best=i,bd=1e9;r.forEach((b,k)=>{const d=Math.hypot(e.clientX-(b.left+b.width/2),e.clientY-(b.top+b.height/2));if(d<bd){bd=d;best=k}});return best};
+      gr.onpointermove=e=>{to=at(e);cards.forEach((k,j)=>k.classList.toggle('over',j===to&&to!==i))};
+      gr.onpointerup=gr.onpointercancel=()=>{gr.onpointermove=gr.onpointerup=gr.onpointercancel=null;card.classList.remove('drag');move(i,to)};
+    };
+    const mk=(act,txt,lab)=>{const b=document.createElement('button');b.dataset.act=act;b.textContent=txt;b.title=b.ariaLabel=lab;return b};
+    const bu=mk('up','↑','Naikkan halaman '+(i+1)),bd=mk('down','↓','Turunkan halaman '+(i+1)),rl=mk('rl','⟲','Putar kiri'),rr=mk('rr','⟳','Putar kanan'),dl=mk('del','🗑','Hapus halaman '+(i+1));
+    bu.disabled=i===0;bd.disabled=i===pages.length-1;
+    bu.onclick=()=>move(i,i-1);bd.onclick=()=>move(i,i+1);
+    rl.onclick=()=>{pages[i]=rotPage(c,-1);showPages()};rr.onclick=()=>{pages[i]=rotPage(c,1);showPages()};
+    dl.onclick=()=>{dels.push({c,i});pages.splice(i,1);showPages();toast()};
+    ab.className='ab';ab.append(bu,bd,rl,rr,dl);card.append(im,no,gr,ab);return card;
   }));
   $('save').disabled=!pages.length;
 }
+$('pv').onclick=e=>{if(e.target===$('pv')||e.target.dataset.act==='tutup')$('pv').hidden=true};
 $('add').onclick=()=>{pages.push(warp());$('editor').hidden=true;showPages();next('Halaman ditambahkan. ')};
-$('clear').onclick=()=>{pages=[];queue=[];$('editor').hidden=true;showPages();say('')};
+$('clear').onclick=()=>{pages=[];dels=[];toast();queue=[];$('editor').hidden=true;showPages();say('')};
+const NAMA='lembur.alat.nama';
+const tgl=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return `${z(d.getDate())}-${z(d.getMonth()+1)}-${d.getFullYear()}`};
+try{$('nama').value=localStorage.getItem(NAMA)||''}catch{}
+if(!$('nama').value)$('nama').value='Scan '+tgl();
+function namaFile(){
+  let n=$('nama').value.replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim()
+    .replace(/\.(pdf|jpe?g|png|docx|txt|zip)$/i,'').slice(0,80).trim().replace(/[. ]+$/,'');
+  return n||'Scan '+tgl();
+}
 $('save').onclick=()=>run($('save'),async()=>{
   if(!$('editor').hidden||queue.length)throw new Error('Masih ada foto yang belum ditambahkan. Ketuk "Tambah halaman" dulu.');
-  const f=$('sOut').value;
-  if(f==='pdf')return download(imagesPdf(pages),'scan.pdf');
-  if(f==='docx')return download(await textDocx(await ocr(pages)),'scan.docx');
-  if(f==='txt')return download(new Blob([await ocr(pages)],{type:'text/plain'}),'scan.txt');
-  await deliver(await Promise.all(pages.map(async(c,i)=>({name:`scan-${i+1}.${f}`,blob:await toBlob(c,f==='jpg'?'image/jpeg':'image/png')}))));
+  const f=$('sOut').value,nm=namaFile();
+  if(f==='pdf')download(imagesPdf(pages,$('ukPdf').value),nm+'.pdf');
+  else if(f==='docx')download(await textDocx(await ocr(pages)),nm+'.docx');
+  else if(f==='txt')download(new Blob([await ocr(pages)],{type:'text/plain'}),nm+'.txt');
+  else await deliver(await Promise.all(pages.map(async(c,i)=>({name:pages.length>1?`${nm}-${i+1}.${f}`:`${nm}.${f}`,blob:await toBlob(c,f==='jpg'?'image/jpeg':'image/png')}))),nm+'.zip');
+  try{localStorage.setItem(NAMA,nm)}catch{}
 });
 
 /* ---------- Konverter ---------- */
